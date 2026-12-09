@@ -16,3 +16,5 @@ export function client(app: App) {
     return { status: response.status, type: response.headers.get('content-type'), json }
   }
 }
+
+export const openAccess = { tokens: [], perMinute: 10_000 }

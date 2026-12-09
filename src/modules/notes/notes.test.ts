@@ -1,13 +1,13 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { sql } from 'drizzle-orm'
 import { createTestDatabase } from '../../../scripts/local-postgres'
-import { client } from '../../../test/http'
+import { client, openAccess } from '../../../test/http'
 import { createApp } from '../../app'
 import { notes } from '../../db/schema'
 import { NoteModel, NotePage } from './model'
 
 const database = await createTestDatabase()
-const app = createApp({ db: database.db, model: undefined, docs: false })
+const app = createApp({ db: database.db, model: undefined, docs: false, access: openAccess })
 const call = client(app)
 
 afterAll(() => database.stop())

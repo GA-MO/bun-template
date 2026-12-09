@@ -4,6 +4,7 @@ import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { z } from 'zod'
 import { createTestDatabase } from '../../../scripts/local-postgres'
+import { openAccess } from '../../../test/http'
 import { createApp } from '../../app'
 import { createDatabase } from '../../db/client'
 import { notes } from '../../db/schema'
@@ -64,7 +65,10 @@ function events(stream: string) {
 describe('POST /chat', () => {
   test('streams the tool call, the tool result from the database, then the answer in chunks', async () => {
     const model = scriptedModel()
-    const response = await post(createApp({ db: database.db, model, docs: false }), userAsks('What do I need to buy?'))
+    const response = await post(
+      createApp({ db: database.db, model, docs: false, access: openAccess }),
+      userAsks('What do I need to buy?')
+    )
 
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toContain('text/event-stream')
@@ -89,7 +93,7 @@ describe('POST /chat', () => {
     const model = new MockLanguageModelV4({
       doStream: { stream: simulateReadableStream({ chunks: answerStep, chunkDelayInMs: 30 }) }
     })
-    const response = await post(createApp({ db: database.db, model, docs: false }), userAsks('hi'))
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), userAsks('hi'))
     const reader = response.body?.getReader()
     if (!reader) throw new Error('response has no body')
     const arrivals: number[] = []
@@ -116,7 +120,10 @@ describe('POST /chat', () => {
         { stream: simulateReadableStream({ chunks: answerStep }) }
       ]
     })
-    const response = await post(createApp({ db: database.db, model, docs: false }), userAsks('find nothing'))
+    const response = await post(
+      createApp({ db: database.db, model, docs: false, access: openAccess }),
+      userAsks('find nothing')
+    )
     expect(response.status).toBe(200)
     const parts = events(await response.text())
     const types = parts.map((part) =>
@@ -133,7 +140,10 @@ describe('POST /chat', () => {
   })
 
   test('is a 503 problem with the setting to change when no model is configured', async () => {
-    const response = await post(createApp({ db: database.db, model: undefined, docs: false }), userAsks('hi'))
+    const response = await post(
+      createApp({ db: database.db, model: undefined, docs: false, access: openAccess }),
+      userAsks('hi')
+    )
     expect(response.status).toBe(503)
     expect(response.headers.get('content-type')).toBe('application/problem+json')
     expect(await response.json()).toMatchObject({
@@ -203,7 +213,7 @@ describe('POST /chat', () => {
   ]
   test.each(badBodies)('rejects %s with a 422 before calling the model', async (_, body) => {
     const model = scriptedModel()
-    const response = await post(createApp({ db: database.db, model, docs: false }), body)
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), body)
     expect(response.status).toBe(422)
     expect(model.doStreamCalls).toHaveLength(0)
   })
@@ -231,9 +241,12 @@ describe('POST /chat', () => {
     ]
   ]
   test.each(readableErrors)('explains %s in the 422', async (_, part, expected) => {
-    const response = await post(createApp({ db: database.db, model: scriptedModel(), docs: false }), {
-      messages: [{ id: 'm1', role: 'user', parts: [part] }]
-    })
+    const response = await post(
+      createApp({ db: database.db, model: scriptedModel(), docs: false, access: openAccess }),
+      {
+        messages: [{ id: 'm1', role: 'user', parts: [part] }]
+      }
+    )
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({
       errors: [{ in: 'body', pointer: expected.pointer, detail: expect.stringContaining(expected.detail) }]
@@ -242,7 +255,7 @@ describe('POST /chat', () => {
 
   test('accepts a base64 data URL file from the client', async () => {
     const model = scriptedModel()
-    const response = await post(createApp({ db: database.db, model, docs: false }), {
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {
       messages: [
         {
           id: 'm1',
@@ -261,7 +274,7 @@ describe('POST /chat', () => {
 
   test('rejects a text part without text through the AI SDK validator', async () => {
     const model = scriptedModel()
-    const response = await post(createApp({ db: database.db, model, docs: false }), {
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {
       messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text' }] }]
     })
     expect(response.status).toBe(422)
@@ -274,16 +287,19 @@ describe('POST /chat', () => {
   })
 
   test('points a 422 for bad tool input at the part input inside messages', async () => {
-    const response = await post(createApp({ db: database.db, model: scriptedModel(), docs: false }), {
-      messages: [
-        { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
-        {
-          id: 'm2',
-          role: 'assistant',
-          parts: [{ type: 'tool-searchNotes', toolCallId: 'c1', state: 'input-available', input: { query: 5 } }]
-        }
-      ]
-    })
+    const response = await post(
+      createApp({ db: database.db, model: scriptedModel(), docs: false, access: openAccess }),
+      {
+        messages: [
+          { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+          {
+            id: 'm2',
+            role: 'assistant',
+            parts: [{ type: 'tool-searchNotes', toolCallId: 'c1', state: 'input-available', input: { query: 5 } }]
+          }
+        ]
+      }
+    )
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({
       errors: [{ in: 'body', pointer: '#/messages/1/parts/0/input/query', detail: 'query must be text' }]
@@ -291,15 +307,18 @@ describe('POST /chat', () => {
   })
 
   test('names an unknown tool in a 422', async () => {
-    const response = await post(createApp({ db: database.db, model: scriptedModel(), docs: false }), {
-      messages: [
-        {
-          id: 'm1',
-          role: 'assistant',
-          parts: [{ type: 'tool-deleteAll', toolCallId: 'c1', state: 'input-available', input: {} }]
-        }
-      ]
-    })
+    const response = await post(
+      createApp({ db: database.db, model: scriptedModel(), docs: false, access: openAccess }),
+      {
+        messages: [
+          {
+            id: 'm1',
+            role: 'assistant',
+            parts: [{ type: 'tool-deleteAll', toolCallId: 'c1', state: 'input-available', input: {} }]
+          }
+        ]
+      }
+    )
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({
       detail: expect.stringContaining('deleteAll'),
@@ -315,7 +334,7 @@ describe('POST /chat', () => {
     const model = new MockLanguageModelV4({
       doStream: async () => ({ stream: simulateReadableStream({ chunks: drawing }) })
     })
-    const app = createApp({ db: database.db, model, docs: false })
+    const app = createApp({ db: database.db, model, docs: false, access: openAccess })
     const first = events(await (await post(app, userAsks('draw a cat'))).text())
     const FilePart = z.object({ type: z.literal('file'), mediaType: z.string(), url: z.string() })
     const file = first.flatMap((part) => {
@@ -337,9 +356,12 @@ describe('POST /chat', () => {
 
   test('does not echo the submitted messages in a 422', async () => {
     const secret = 'do-not-echo-'.repeat(400)
-    const response = await post(createApp({ db: database.db, model: scriptedModel(), docs: false }), {
-      messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: secret }, { type: 'text' }] }]
-    })
+    const response = await post(
+      createApp({ db: database.db, model: scriptedModel(), docs: false, access: openAccess }),
+      {
+        messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: secret }, { type: 'text' }] }]
+      }
+    )
     expect(response.status).toBe(422)
     const body = await response.text()
     expect(body).not.toContain('do-not-echo')
@@ -351,7 +373,7 @@ describe('POST /chat', () => {
     const logged = spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       const response = await post(
-        createApp({ db: broken.db, model: scriptedModel(), docs: false }),
+        createApp({ db: broken.db, model: scriptedModel(), docs: false, access: openAccess }),
         userAsks('What do I need to buy?')
       )
       const parts = events(await response.text())

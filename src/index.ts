@@ -12,7 +12,18 @@ const { db, close } = createDatabase({
 })
 const model = await createLanguageModel(env)
 
-const app = createApp({ db, model, docs: env.NODE_ENV !== 'production' }).listen({
+if (env.API_TOKENS.length === 0) {
+  console.warn(
+    'API_TOKENS is empty, so /chat accepts requests without a token. Set it before anyone else can reach this server.'
+  )
+}
+
+const app = createApp({
+  db,
+  model,
+  docs: env.NODE_ENV !== 'production',
+  access: { tokens: env.API_TOKENS, perMinute: env.CHAT_RATE_LIMIT }
+}).listen({
   port: env.PORT,
   maxRequestBodySize: serverBodyBackstopBytes
 })

@@ -15,3 +15,4 @@ One file per choice. Each names what was chosen, what was rejected, and the evid
 | [0009](0009-typescript.md) | TypeScript 7 at its strictest |
 | [0010](0010-ai.md) | AI SDK 7 with the OpenRouter provider, tested with the SDK mock model |
 | [0011](0011-supply-chain.md) | No install scripts, 7-day release age, exact pins, audit, `check:latest` |
+| [0012](0012-chat-access.md) | Bearer tokens from `API_TOKENS` and a per-token rate limit on `/chat`, no user login |

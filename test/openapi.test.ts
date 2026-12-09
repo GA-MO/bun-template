@@ -9,11 +9,16 @@ const Spec = z.object({
       z.string(),
       z.object({
         parameters: z.array(z.object({ name: z.string(), required: z.boolean() })).optional(),
-        requestBody: z.object({ content: z.record(z.string(), z.unknown()) }).optional()
+        requestBody: z.object({ content: z.record(z.string(), z.unknown()) }).optional(),
+        security: z.array(z.record(z.string(), z.array(z.string()))).optional(),
+        responses: z.record(z.string(), z.unknown()).optional()
       })
     )
   ),
-  components: z.object({ schemas: z.record(z.string(), z.object({ required: z.array(z.string()).optional() })) })
+  components: z.object({
+    schemas: z.record(z.string(), z.object({ required: z.array(z.string()).optional() })),
+    securitySchemes: z.record(z.string(), z.object({ type: z.string(), scheme: z.string() })).optional()
+  })
 })
 
 const spec = Spec.parse(JSON.parse(await buildSpec()))
@@ -40,5 +45,15 @@ describe('OpenAPI spec', () => {
     )
     expect(bodies.length).toBeGreaterThan(0)
     for (const [operation, types] of bodies) expect([operation, types]).toEqual([operation, ['application/json']])
+  })
+
+  test('documents the bearer token on /chat with its 401 and 429 answers', () => {
+    expect(spec.components.securitySchemes?.['apiToken']).toEqual(
+      expect.objectContaining({ type: 'http', scheme: 'bearer' })
+    )
+    const chat = spec.paths['/chat']?.['post']
+    expect(chat?.security).toEqual([{ apiToken: [] }])
+    expect(Object.keys(chat?.responses ?? {})).toEqual(expect.arrayContaining(['401', '429']))
+    expect(spec.paths['/notes']?.['get']?.security).toBeUndefined()
   })
 })

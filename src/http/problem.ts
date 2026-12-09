@@ -68,7 +68,7 @@ export function problemResponse(error: AppError, instance: string) {
   }
   return new Response(JSON.stringify(problem), {
     status,
-    headers: { 'content-type': 'application/problem+json' }
+    headers: { ...error.headers, 'content-type': 'application/problem+json' }
   })
 }
 

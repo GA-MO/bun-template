@@ -39,15 +39,18 @@ It ships two example modules:
 
    Docs are at `http://localhost:3000/openapi` in development.
 
-5. Try the chat stream without an API key:
+5. Try the chat stream without an AI key. The token below is any 16+ character string you pick:
 
    ```sh
-   AI_PROVIDER=mock bun run dev
+   AI_PROVIDER=mock API_TOKENS=local-dev-token-123 bun run dev
    curl -N -X POST localhost:3000/chat -H 'content-type: application/json' \
+     -H 'authorization: Bearer local-dev-token-123' \
      -d '{"messages":[{"id":"1","role":"user","parts":[{"type":"text","text":"First"}]}]}'
    ```
 
-6. Before deploying `/chat` with a real model, add authentication and a rate limit. As shipped it is open, and every request spends tokens on your OpenRouter key ([ADR 0010](docs/decisions/0010-ai.md)).
+   Without `API_TOKENS`, development accepts `/chat` with no header and logs a warning at startup.
+
+6. Before deploying, set `API_TOKENS` (production refuses to start without it). Each token gets `CHAT_RATE_LIMIT` requests per minute ([ADR 0012](docs/decisions/0012-chat-access.md)).
 7. Build your first module with `.claude/skills/add-module/SKILL.md`. Keep `notes` and `chat` as references until your own modules cover the same ground, then delete them. When you delete `notes`, also delete its table from `src/db/schema.ts` and replace the files in `drizzle/` with a fresh `bun run db:generate -- --name init`.
 
 ## Environment
@@ -62,6 +65,8 @@ It ships two example modules:
 | `AI_PROVIDER` | `none` | `none`, `mock` (scripted demo model) or `openrouter`. |
 | `OPENROUTER_API_KEY` | none | Required when `AI_PROVIDER=openrouter`. |
 | `OPENROUTER_MODEL` | none | Required when `AI_PROVIDER=openrouter`, for example a model id from openrouter.ai. |
+| `API_TOKENS` | empty | Comma-separated bearer tokens for `/chat`, each 16+ printable ASCII characters (`openssl rand -hex 32`). Spaces around tokens and duplicates are dropped. Required in production. |
+| `CHAT_RATE_LIMIT` | `20` | Requests per minute per token, 1 to 10,000. A token can burst this many at once, then gets one more every `60 / CHAT_RATE_LIMIT` seconds. |
 
 `src/env.ts` validates all of them at startup and names every wrong variable in one error.
 

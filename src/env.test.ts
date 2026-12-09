@@ -10,8 +10,27 @@ describe('parseEnv', () => {
       PORT: 3000,
       DATABASE_POOL_MAX: 10,
       DATABASE_PREPARE: true,
+      API_TOKENS: [],
+      CHAT_RATE_LIMIT: 20,
       AI_PROVIDER: 'none'
     })
+  })
+
+  const tokenA = 'a'.repeat(32)
+  const tokenB = 'b'.repeat(32)
+
+  test('trims API_TOKENS, drops empty entries and duplicates', () => {
+    expect(parseEnv({ ...base, API_TOKENS: ` ${tokenA} ,${tokenB},, ${tokenA},` }).API_TOKENS).toEqual([tokenA, tokenB])
+  })
+
+  test('starts in production with tokens', () => {
+    expect(parseEnv({ ...base, NODE_ENV: 'production', API_TOKENS: tokenA }).API_TOKENS).toEqual([tokenA])
+  })
+
+  test('never prints a rejected token', () => {
+    const secret = 'short-secret'
+    expect(() => parseEnv({ ...base, API_TOKENS: `${tokenA},${secret}` })).toThrow('API_TOKENS')
+    expect(() => parseEnv({ ...base, API_TOKENS: `${tokenA},${secret}` })).not.toThrow(secret)
   })
 
   test('reads an OpenRouter setup', () => {
@@ -43,7 +62,21 @@ describe('parseEnv', () => {
       { ...base, AI_PROVIDER: 'openrouter', OPENROUTER_API_KEY: 'k', OPENROUTER_MODEL: '' },
       'OPENROUTER_MODEL'
     ],
-    ['the demo model in production', { ...base, NODE_ENV: 'production', AI_PROVIDER: 'mock' }, 'AI_PROVIDER']
+    ['the demo model in production', { ...base, NODE_ENV: 'production', AI_PROVIDER: 'mock' }, 'AI_PROVIDER'],
+    ['production without API_TOKENS', { ...base, NODE_ENV: 'production' }, 'API_TOKENS'],
+    [
+      'production with only commas in API_TOKENS',
+      { ...base, NODE_ENV: 'production', API_TOKENS: ' , ,' },
+      'API_TOKENS'
+    ],
+    ['a token shorter than 16 characters', { ...base, API_TOKENS: 'abc' }, 'API_TOKENS'],
+    ['a token with a space inside', { ...base, API_TOKENS: `${'x'.repeat(10)} ${'y'.repeat(10)}` }, 'API_TOKENS'],
+    ['a token with a non-ASCII character', { ...base, API_TOKENS: `${'x'.repeat(16)}é` }, 'API_TOKENS'],
+    ['CHAT_RATE_LIMIT 0', { ...base, CHAT_RATE_LIMIT: '0' }, 'CHAT_RATE_LIMIT'],
+    ['CHAT_RATE_LIMIT -5', { ...base, CHAT_RATE_LIMIT: '-5' }, 'CHAT_RATE_LIMIT'],
+    ['CHAT_RATE_LIMIT 1.5', { ...base, CHAT_RATE_LIMIT: '1.5' }, 'CHAT_RATE_LIMIT'],
+    ['CHAT_RATE_LIMIT abc', { ...base, CHAT_RATE_LIMIT: 'abc' }, 'CHAT_RATE_LIMIT'],
+    ['CHAT_RATE_LIMIT 20000', { ...base, CHAT_RATE_LIMIT: '20000' }, 'CHAT_RATE_LIMIT']
   ]
   test.each(invalid)('refuses %s and names the variable', (_, source, variable) => {
     expect(() => parseEnv(source)).toThrow(variable)

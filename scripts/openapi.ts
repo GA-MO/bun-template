@@ -9,7 +9,7 @@ export async function buildSpec() {
   const postgres = await startLocalPostgres()
   const { db, close } = createDatabase(postgres.options)
   try {
-    const app = createApp({ db, model: undefined, docs: true })
+    const app = createApp({ db, model: undefined, docs: true, access: { tokens: [], perMinute: 1 } })
     const response = await app.handle(new Request('http://localhost/openapi/json'))
     return `${JSON.stringify(await response.json(), null, 2)}\n`
   } finally {

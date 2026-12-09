@@ -7,7 +7,7 @@ Bun + Elysia API template. Postgres through Drizzle, zod for every schema, OpenA
 | Path | What lives there |
 |---|---|
 | `src/index.ts` | Reads the environment, opens the database, listens. Nothing else reads `process.env`. |
-| `src/app.ts` | `createApp({ db, model, docs })`: builds services and mounts modules. Tests call it directly. |
+| `src/app.ts` | `createApp({ db, model, docs, access })`: builds services and mounts modules. Tests call it directly. |
 | `src/env.ts` | zod schema for every environment variable. |
 | `src/modules/<feature>/index.ts` | Elysia routes for one feature. The only module file that may import Elysia. |
 | `src/modules/<feature>/service.ts` | Business logic and database access. No Elysia, no HTTP. |
@@ -16,6 +16,7 @@ Bun + Elysia API template. Postgres through Drizzle, zod for every schema, OpenA
 | `src/modules/chat/` | Example AI module: streaming chat with one tool. |
 | `src/http/problem.ts` | Turns every error into an RFC 9457 problem response. |
 | `src/http/body-limit.ts`, `json-only.ts` | 413 for bodies over 1 MB, 415 for bodies that are not JSON. |
+| `src/http/api-token.ts` | Bearer token check and per-token rate limit. `/chat` uses it; `.use()` it on any route that costs money. |
 | `src/lib/errors.ts` | `AppError` and the table of problem kinds. Services throw these. |
 | `src/lib/pagination.ts` | Shared page query and page response. |
 | `src/db/schema.ts` | Drizzle tables. `drizzle/` holds the generated SQL migrations. |
@@ -34,6 +35,7 @@ Bun + Elysia API template. Postgres through Drizzle, zod for every schema, OpenA
 - Services throw `AppError(kind, detail)`; they never choose a status code. Write `detail` as a sentence the API caller can act on.
 - No database mocks. Tests use `createTestDatabase()` from `scripts/local-postgres.ts`, which is real Postgres (PGlite) over the wire.
 - Tests never call a paid AI API. Use `MockLanguageModelV4` from `ai/test`.
+- A route that spends money (AI, paid APIs) goes behind the `access` plugin: `.use(access)` in the module and spread `apiTokenDocs` into its `detail`, as `src/modules/chat/index.ts` does.
 - After changing a route, run `bun run openapi` and commit `openapi.json`.
 - Add dependencies with `bun add`. Do not add `trustedDependencies` or lower `minimumReleaseAge` without an ADR.
 
