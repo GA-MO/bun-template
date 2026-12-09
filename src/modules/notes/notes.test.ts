@@ -3,8 +3,8 @@ import { sql } from 'drizzle-orm'
 import { createTestDatabase } from '../../../scripts/local-postgres'
 import { client, openAccess } from '../../../test/http'
 import { createApp } from '../../app'
-import { notes } from '../../db/schema'
-import { NoteModel, NotePage } from './model'
+import { NoteList, NoteModel } from './model'
+import { createNotesService } from './service'
 
 const database = await createTestDatabase()
 const app = createApp({ db: database.db, model: undefined, docs: false, access: openAccess })
@@ -29,9 +29,13 @@ describe('notes CRUD', () => {
 
     expect((await call('GET', `/notes/${created.id}`)).json).toEqual(created)
 
-    const updated = await call('PATCH', `/notes/${created.id}`, { body: 'three bottles' })
+    const updated = await call('PUT', `/notes/${created.id}`, { title: 'ซื้อนม', body: 'three bottles' })
     expect(updated.status).toBe(200)
     expect(updated.json).toMatchObject({ id: created.id, title: 'ซื้อนม', body: 'three bottles' })
+
+    const titleOnly = await call('PUT', `/notes/${created.id}`, { title: 'renamed' })
+    expect(titleOnly.json).toMatchObject({ id: created.id, title: 'renamed', body: '' })
+    expect((await call('PATCH', `/notes/${created.id}`, { title: 'x' })).status).toBe(404)
 
     expect((await call('DELETE', `/notes/${created.id}`)).status).toBe(204)
     expect((await call('GET', `/notes/${created.id}`)).status).toBe(404)
@@ -42,43 +46,108 @@ describe('notes CRUD', () => {
     expect(await create('Title only')).toMatchObject({ body: '' })
   })
 
-  test('pages newest first with totals', async () => {
-    const start = Date.parse('2026-01-01T00:00:00Z')
-    await database.db.insert(notes).values(
-      Array.from({ length: 25 }, (_, index) => ({
-        title: `note ${index + 1}`,
-        createdAt: new Date(start + index * 1000)
-      }))
-    )
-    const { status, json } = await call('GET', '/notes?page=2&pageSize=10')
+  test('returns an ID that sorts by creation time, as go-template does', async () => {
+    const first = await create('first')
+    const second = await create('second')
+    expect(first.id[14]).toBe('7')
+    expect(second.id > first.id).toBe(true)
+  })
+})
+
+describe('notes search for the chat tool', () => {
+  test('matches title or body in any case, treats % and _ as plain text, and counts every match', async () => {
+    const service = createNotesService(database.db)
+    for (const [title, body] of [
+      ['100% done', ''],
+      ['100 done', ''],
+      ['snake_case', 'x'],
+      ['other', 'body mentions DONE']
+    ]) {
+      await create(title ?? '', body)
+    }
+    expect((await service.search('100%', 5)).notes.map((note) => note.title)).toEqual(['100% done'])
+    expect((await service.search('e_c', 5)).notes.map((note) => note.title)).toEqual(['snake_case'])
+    const capped = await service.search('done', 2)
+    expect(capped.notes.map((note) => note.title)).toEqual(['other', '100 done'])
+    expect(capped.total).toBe(3)
+  })
+})
+
+const cursorMessage = 'pass nextCursor from the previous page unchanged, or leave cursor out for the first page'
+
+describe('notes list pages with cursor and limit, as go-template does', () => {
+  async function list(query: string) {
+    const { status, json } = await call('GET', `/notes${query}`)
     expect(status).toBe(200)
-    expect(json).toMatchObject({ page: 2, pageSize: 10, total: 25, totalPages: 3 })
-    expect(NotePage.parse(json).items.map((note) => note.title)).toEqual(
-      Array.from({ length: 10 }, (_, i) => `note ${15 - i}`)
-    )
+    return NoteList.parse(json)
+  }
+
+  test('walks every note newest first and leaves out nextCursor on the last page', async () => {
+    for (const title of ['one', 'two', 'three', 'four', 'five']) await create(title)
+    const first = await list('?limit=2')
+    expect(first.items.map((note) => note.title)).toEqual(['five', 'four'])
+    expect(first.nextCursor).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    const second = await list(`?limit=2&cursor=${first.nextCursor}`)
+    expect(second.items.map((note) => note.title)).toEqual(['three', 'two'])
+    const last = await list(`?limit=2&cursor=${second.nextCursor}`)
+    expect(last.items.map((note) => note.title)).toEqual(['one'])
+    expect(last).not.toHaveProperty('nextCursor')
   })
 
-  test('uses page 1 and 20 per page when the query is empty', async () => {
-    await create('only')
-    expect((await call('GET', '/notes')).json).toMatchObject({ page: 1, pageSize: 20, total: 1, totalPages: 1 })
+  test('uses 20 per page and the first page when cursor and limit are left out or empty', async () => {
+    for (let i = 0; i < 21; i++) await create(`note ${i}`)
+    expect((await list('')).items).toHaveLength(20)
+    expect((await list('?cursor=')).items[0]?.title).toBe('note 20')
   })
 
-  test('returns an empty page past the end', async () => {
-    await create('only')
-    expect((await call('GET', '/notes?page=99')).json).toMatchObject({ items: [], total: 1, page: 99 })
+  test('keeps paging after the note the cursor points at is deleted', async () => {
+    for (const title of ['one', 'two', 'three']) await create(title)
+    const first = await list('?limit=1')
+    const [newest] = first.items
+    if (!newest) throw new Error('no notes listed')
+    expect((await call('DELETE', `/notes/${newest.id}`)).status).toBe(204)
+    expect((await list(`?limit=1&cursor=${first.nextCursor}`)).items.map((note) => note.title)).toEqual(['two'])
   })
 
-  test('searches title and body, treating % and _ as plain text', async () => {
-    await create('100% done')
-    await create('100 done')
-    await create('snake_case', 'x')
-    await create('other', 'body mentions DONE')
-    const percent = NotePage.parse((await call('GET', `/notes?q=${encodeURIComponent('100%')}`)).json)
-    expect(percent.items.map((note) => note.title)).toEqual(['100% done'])
-    const underscore = NotePage.parse((await call('GET', '/notes?q=e_c')).json)
-    expect(underscore.items.map((note) => note.title)).toEqual(['snake_case'])
-    const caseInsensitive = NotePage.parse((await call('GET', '/notes?q=done')).json)
-    expect(caseInsensitive.total).toBe(3)
+  test('reads a cursor go-template wrote for the same note', async () => {
+    const note = await create('shared')
+    const goCursor = Buffer.from(note.id.replaceAll('-', ''), 'hex').toString('base64url')
+    await create('newer')
+    const { items } = await list(`?cursor=${goCursor}`)
+    expect(items).toEqual([])
+  })
+
+  test('returns an empty list with no nextCursor when there are no notes', async () => {
+    expect(await list('')).toEqual({ items: [] })
+  })
+
+  test.each([
+    ['limit=0', 'query.limit'],
+    ['limit=-1', 'query.limit'],
+    ['limit=1.5', 'query.limit'],
+    ['limit=ten', 'query.limit'],
+    ['limit=101', 'query.limit'],
+    ['limit=99999999999999999999', 'query.limit'],
+    ['limit=1&limit=2', 'query.limit']
+  ])('rejects ?%s', async (query, location) => {
+    const { status, json } = await call('GET', `/notes?${query}`)
+    expect(status).toBe(422)
+    expect(json).toMatchObject({ errors: [{ location }] })
+  })
+
+  test.each([
+    ['not-a-cursor', 'not-a-cursor'],
+    ['AAAA', 'AAAA'],
+    ['AAAAAAAAAAAAAAAAAAAAAA%3D%3D', 'AAAAAAAAAAAAAAAAAAAAAA=='],
+    ['AAAAAAAAAAAAAAAAAAAAAAA', 'AAAAAAAAAAAAAAAAAAAAAAA'],
+    ['AAAAAAAAAAAAAAAAAAAA%2B%2F', 'AAAAAAAAAAAAAAAAAAAA+/'],
+    ['%00', '\u0000'],
+    ['a&cursor=b', 'a']
+  ])('rejects cursor %s with the message go-template sends', async (raw, value) => {
+    const { status, json } = await call('GET', `/notes?cursor=${raw}`)
+    expect(status).toBe(422)
+    expect(json).toMatchObject({ errors: [{ location: 'query.cursor', message: cursorMessage }] })
+    if (!raw.includes('&')) expect(json).toMatchObject({ errors: [{ value }] })
   })
 })
 
@@ -110,7 +179,11 @@ describe('notes errors have the same problem body as go-template', () => {
   test('malformed JSON is a 400', async () => {
     const { status, json } = await call('POST', '/notes', '{"title": ')
     expect(status).toBe(400)
-    expect(json).toMatchObject({ title: 'Bad Request', status: 400 })
+    expect(json).toMatchObject({
+      title: 'Bad Request',
+      status: 400,
+      errors: [{ location: 'body', message: expect.any(String) }]
+    })
   })
 
   test('a body over 1 MB is a 413 problem', async () => {
@@ -140,7 +213,11 @@ describe('notes errors have the same problem body as go-template', () => {
     }
     const response = await app.handle(new Request('http://localhost/notes', { method: 'POST', headers, body }))
     expect(response.status).toBe(415)
-    expect(await response.json()).toMatchObject({ title: 'Unsupported Media Type', status: 415 })
+    expect(await response.json()).toMatchObject({
+      title: 'Unsupported Media Type',
+      status: 415,
+      errors: [{ location: 'body', message: `unknown content type: ${type || 'none'}`, value: body }]
+    })
   })
 
   test('a route that does not exist is a 404 problem', async () => {
@@ -150,12 +227,12 @@ describe('notes errors have the same problem body as go-template', () => {
   })
 
   const badBodies: [string, unknown, string][] = [
-    ['missing title', {}, 'body.title'],
+    ['missing title', {}, 'body'],
     ['title is a number', { title: 42 }, 'body.title'],
     ['title is null', { title: null }, 'body.title'],
     ['title over 200 chars', { title: 'x'.repeat(201) }, 'body.title'],
     ['body over 10,000 chars', { title: 'ok', body: 'x'.repeat(10_001) }, 'body.body'],
-    ['misspelled field', { title: 'ok', titel: 'typo' }, 'body'],
+    ['misspelled field', { title: 'ok', titel: 'typo' }, 'body.titel'],
     ['a NUL character in the title', { title: 'a\u0000b' }, 'body.title'],
     ['a NUL character in the body', { title: 'ok', body: 'a\u0000b' }, 'body.body'],
     ['an array instead of an object', [{ title: 'ok' }], 'body']
@@ -164,6 +241,18 @@ describe('notes errors have the same problem body as go-template', () => {
     const { status, json } = await call('POST', '/notes', body)
     expect(status).toBe(422)
     expect(json).toMatchObject({ errors: [{ location }] })
+  })
+
+  test('names a missing field and an unknown field the way go-template does', async () => {
+    expect((await call('POST', '/notes', { body: 'x' })).json).toMatchObject({
+      errors: [{ location: 'body', message: 'expected required property title to be present', value: { body: 'x' } }]
+    })
+    expect((await call('POST', '/notes', { title: 'a', pinned: true, color: 'red' })).json).toMatchObject({
+      errors: [
+        { location: 'body.pinned', message: 'unexpected property', value: { title: 'a', pinned: true, color: 'red' } },
+        { location: 'body.color', message: 'unexpected property' }
+      ]
+    })
   })
 
   test('echoes a short rejected value and leaves out a long one', async () => {
@@ -177,34 +266,18 @@ describe('notes errors have the same problem body as go-template', () => {
     expect(JSON.stringify(json)).not.toContain('x'.repeat(300))
   })
 
-  test('an empty patch says which fields to send', async () => {
+  test('a replace without a title says the title is required', async () => {
     const note = await create('keep')
-    const { status, json } = await call('PATCH', `/notes/${note.id}`, {})
+    const { status, json } = await call('PUT', `/notes/${note.id}`, { body: 'x' })
     expect(status).toBe(422)
-    expect(json).toMatchObject({ errors: [{ location: 'body', message: 'Send at least one of title or body' }] })
+    expect(json).toMatchObject({
+      errors: [{ location: 'body', message: 'expected required property title to be present' }]
+    })
   })
 
-  test('patching a missing note is 404', async () => {
-    const { status } = await call('PATCH', '/notes/0b9d6c1e-3f3c-4a51-9d3e-5d6b1f0a2c11', { title: 'x' })
+  test('replacing a missing note is 404', async () => {
+    const { status } = await call('PUT', '/notes/0b9d6c1e-3f3c-4a51-9d3e-5d6b1f0a2c11', { title: 'x' })
     expect(status).toBe(404)
-  })
-
-  const badQueries: [string, string][] = [
-    ['page=0', 'page'],
-    ['page=-1', 'page'],
-    ['page=1.5', 'page'],
-    ['page=abc', 'page'],
-    ['page=1&page=2', 'page'],
-    ['page=99999999999', 'page'],
-    ['pageSize=0', 'pageSize'],
-    ['pageSize=101', 'pageSize'],
-    [`q=${'x'.repeat(101)}`, 'q'],
-    ['q=%00', 'q']
-  ]
-  test.each(badQueries)('list rejects ?%s', async (query, name) => {
-    const { status, json } = await call('GET', `/notes?${query}`)
-    expect(status).toBe(422)
-    expect(json).toMatchObject({ errors: [{ location: `query.${name}` }] })
   })
 
   test.each(['abc', '1', `${'0'.repeat(36)}`, '%27%20OR%201%3D1'])(

@@ -30,13 +30,16 @@ const Spec = z.object({
 const spec = Spec.parse(JSON.parse(await buildSpec()))
 
 describe('OpenAPI spec', () => {
-  test('marks query fields with defaults as optional for clients', () => {
+  test('lists notes with the optional cursor and limit go-template takes', () => {
     const parameters = spec.paths['/notes']?.['get']?.parameters ?? []
     expect(parameters.map(({ name, required }) => [name, required])).toEqual([
-      ['page', false],
-      ['pageSize', false],
-      ['q', false]
+      ['cursor', false],
+      ['limit', false]
     ])
+  })
+
+  test('replaces a note with PUT, as go-template does', () => {
+    expect(Object.keys(spec.paths['/notes/{id}'] ?? {}).sort()).toEqual(['delete', 'get', 'put'])
   })
 
   test('documents every error with the problem body go-template sends', () => {

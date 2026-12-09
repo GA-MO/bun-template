@@ -313,6 +313,11 @@ describe('rate limit', () => {
     expect(logged).toHaveBeenCalled()
     logged.mockRestore()
     expect(response.status).toBe(500)
-    expect(await response.text()).not.toBe('paid')
+    expect(response.headers.get('content-type')).toBe('application/problem+json')
+    expect(await response.json()).toStrictEqual({
+      title: 'Internal Server Error',
+      status: 500,
+      detail: 'The request failed on our side. Try again later.'
+    })
   })
 })

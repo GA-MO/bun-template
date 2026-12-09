@@ -357,6 +357,23 @@ describe('POST /chat', () => {
     expect(model.doStreamCalls).toHaveLength(0)
   })
 
+  test.each([
+    ['a text part', { type: 'text', text: 'a\u0000b' }],
+    ['a reasoning part', { type: 'reasoning', text: 'a\u0000b' }]
+  ])('rejects a NUL character in %s with a 422, as notes do', async (_, part) => {
+    const model = scriptedModel()
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {
+      messages: [{ id: 'm1', role: 'user', parts: [part] }]
+    })
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({
+      errors: [
+        { location: 'body.messages[0].parts[0].text', message: 'text cannot contain the NUL character (\\u0000)' }
+      ]
+    })
+    expect(model.doStreamCalls).toHaveLength(0)
+  })
+
   test('accepts a base64 data URL file from the client', async () => {
     const model = scriptedModel()
     const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {
