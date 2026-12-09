@@ -1,0 +1,11 @@
+language js
+
+or {
+  `$value as $type` where {
+    $type <: not r"const",
+    register_diagnostic(span=$value, message="Type assertion with `as` hides type errors. Parse the value with zod at the boundary, narrow it with a type guard, or fix the type where it comes from. Only `as const` is allowed.", severity="error")
+  },
+  TsTypeAssertionExpression() as $node where {
+    register_diagnostic(span=$node, message="Angle-bracket type assertion hides type errors. Parse the value with zod or narrow it with a type guard.", severity="error")
+  }
+}

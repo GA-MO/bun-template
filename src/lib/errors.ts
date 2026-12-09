@@ -1,0 +1,28 @@
+export const problemKinds = {
+  bad_request: { status: 400, title: 'Bad request' },
+  not_found: { status: 404, title: 'Not found' },
+  conflict: { status: 409, title: 'Conflict' },
+  payload_too_large: { status: 413, title: 'Payload too large' },
+  unsupported_media_type: { status: 415, title: 'Unsupported media type' },
+  validation: { status: 422, title: 'Your request has invalid fields' },
+  internal: { status: 500, title: 'Something went wrong on our side' },
+  unavailable: { status: 503, title: 'Service unavailable' }
+} as const satisfies Record<string, { status: number; title: string }>
+
+export type ProblemKind = keyof typeof problemKinds
+
+export type FieldError =
+  | { in: 'body'; pointer: string; detail: string }
+  | { in: 'query' | 'params' | 'headers'; name: string; detail: string }
+
+export class AppError extends Error {
+  readonly kind: ProblemKind
+  readonly errors: readonly FieldError[]
+
+  constructor(kind: ProblemKind, detail: string, errors: readonly FieldError[] = []) {
+    super(detail)
+    this.name = 'AppError'
+    this.kind = kind
+    this.errors = errors
+  }
+}

@@ -1,0 +1,1 @@
+CREATE INDEX "notes_newest_first_idx" ON "notes" USING btree ("created_at" DESC NULLS LAST,"id" DESC NULLS LAST);

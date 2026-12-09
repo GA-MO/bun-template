@@ -1,0 +1,47 @@
+{
+  "name": "bun-template",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "trustedDependencies": [],
+  "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "start": "bun src/index.ts",
+    "build": "bun build src/index.ts --target=bun --outdir=dist --minify --sourcemap=linked",
+    "typecheck": "tsc -p .",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "bun test",
+    "audit": "bun audit --ignore GHSA-67mh-4wv8-2f99",
+    "openapi": "bun scripts/openapi.ts",
+    "openapi:check": "bun scripts/openapi.ts --check",
+    "check": "bun run typecheck && bun run lint && bun run test && bun run audit && bun run openapi:check",
+    "check:latest": "bun scripts/check-latest.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun scripts/migrate.ts",
+    "bench:validation": "bun bench/validation/run.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "4.0.40",
+    "@elysia/openapi": "1.4.17",
+    "@openrouter/ai-sdk-provider": "3.1.0",
+    "ai": "7.0.187",
+    "drizzle-orm": "0.45.4",
+    "elysia": "1.4.32",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite-socket": "0.3.1",
+    "@types/autocannon": "7.12.7",
+    "@types/bun": "1.4.5",
+    "autocannon": "9.0.0",
+    "drizzle-kit": "0.31.11",
+    "typescript": "7.0.2"
+  }
+}

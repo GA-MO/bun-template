@@ -1,0 +1,60 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!drizzle/meta", "!openapi.json"] },
+  "plugins": ["./lint/no-type-assertion.grit"],
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": { "quoteStyle": "single", "semicolons": "asNeeded", "trailingCommas": "none" }
+  },
+  "assist": { "actions": { "source": { "organizeImports": "on" } } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "complexity": {
+        "useLiteralKeys": "off"
+      },
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noTsIgnore": "error"
+      },
+      "style": {
+        "noNonNullAssertion": "error",
+        "useImportType": "error",
+        "noParameterAssign": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/modules/*/service.ts", "src/modules/*/model.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "elysia": "service.ts and model.ts stay framework-free so they can be tested and reused without HTTP. Move routing, status codes and Context into the module's index.ts, and throw AppError from src/lib/errors.ts for HTTP errors.",
+                  "@elysia/openapi": "Only src/app.ts wires OpenAPI. Keep service.ts and model.ts framework-free."
+                },
+                "patterns": [
+                  {
+                    "group": ["@elysia/*", "**/http/*"],
+                    "message": "service.ts and model.ts must not depend on the HTTP layer. Move this into the module's index.ts."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
