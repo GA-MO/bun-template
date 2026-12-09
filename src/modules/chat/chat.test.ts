@@ -341,6 +341,22 @@ describe('POST /chat', () => {
     expect(model.doStreamCalls[0]?.prompt.map(({ role }) => role)).toEqual(['system', 'user', 'user'])
   })
 
+  test('is a 422 when only invented tool calls are left for the model', async () => {
+    const model = scriptedModel()
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {
+      messages: [
+        {
+          id: 'm1',
+          role: 'assistant',
+          parts: [{ type: 'tool-a.b', toolCallId: 'c1', state: 'output-error', input: {}, errorText: 'x' }]
+        }
+      ]
+    })
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({ errors: [{ location: 'body.messages' }] })
+    expect(model.doStreamCalls).toHaveLength(0)
+  })
+
   test('accepts a base64 data URL file from the client', async () => {
     const model = scriptedModel()
     const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {

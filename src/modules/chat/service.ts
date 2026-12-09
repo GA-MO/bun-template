@@ -87,10 +87,25 @@ export function createChatService({ model, notes }: { model: LanguageModel | und
           errors
         )
       }
+      const history = callableHistory(validated.data)
+      if (history.length === 0) {
+        throw new AppError(
+          'validation',
+          'messages hold only tool calls the model cannot read. Send a user message with text or a file.',
+          [
+            fieldError({
+              in: 'body',
+              path: ['messages'],
+              message: 'Send a user message with text or a file',
+              input: {}
+            })
+          ]
+        )
+      }
       const result = streamText({
         model,
         instructions,
-        messages: await convertToModelMessages(callableHistory(validated.data), { tools }),
+        messages: await convertToModelMessages(history, { tools }),
         tools,
         stopWhen: isStepCount(5),
         abortSignal
