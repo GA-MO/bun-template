@@ -1,6 +1,7 @@
 import type { LanguageModelV4Prompt, LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
+import { z } from 'zod'
 
 const usage = {
   inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
@@ -13,11 +14,21 @@ function lastUserText(prompt: LanguageModelV4Prompt) {
   return message.content.map((part) => (part.type === 'text' ? part.text : '')).join(' ')
 }
 
-function toolResultText(prompt: LanguageModelV4Prompt) {
+const SearchOutput = z.object({
+  type: z.literal('json'),
+  value: z.object({ total: z.number(), notes: z.array(z.object({ title: z.string() })) })
+})
+
+function searchSummary(prompt: LanguageModelV4Prompt) {
   const message = prompt.findLast((entry) => entry.role === 'tool')
   if (message?.role !== 'tool') return undefined
   const result = message.content.find((part) => part.type === 'tool-result')
-  return result ? JSON.stringify(result.output) : undefined
+  const parsed = SearchOutput.safeParse(result?.output)
+  if (!parsed.success) return 'searchNotes returned something this demo cannot read.'
+  const { total, notes } = parsed.data.value
+  return total === 0
+    ? 'I found no notes that match.'
+    : `I found ${total} matching note(s): ${notes.map((note) => note.title).join(', ')}.`
 }
 
 function textParts(text: string): LanguageModelV4StreamPart[] {
@@ -42,11 +53,9 @@ export function createDemoModel() {
     provider: 'demo',
     modelId: 'demo-search-then-answer',
     doStream: async ({ prompt }) => {
-      const found = toolResultText(prompt)
+      const summary = searchSummary(prompt)
       const query = lastUserText(prompt).trim().split(/\s+/)[0] ?? ''
-      const chunks = found
-        ? textParts(`Demo model, no AI was called. searchNotes returned ${found}`)
-        : searchCall(query || 'note')
+      const chunks = summary ? textParts(`(Demo model, no AI was called.) ${summary}`) : searchCall(query || 'note')
       return { stream: simulateReadableStream({ chunks, initialDelayInMs: 100, chunkDelayInMs: 120 }) }
     }
   })

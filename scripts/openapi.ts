@@ -4,7 +4,7 @@ import { createDatabase } from '../src/db/client'
 const specFile = new URL('../openapi.json', import.meta.url).pathname
 
 export async function buildSpec() {
-  const { db, close } = createDatabase({ url: 'postgres://unused@127.0.0.1:1/unused', poolMax: 1 })
+  const { db, close } = createDatabase({ url: 'postgres://unused@127.0.0.1:1/unused', poolMax: 1, prepare: false })
   const app = createApp({ db, model: undefined, docs: true })
   const response = await app.handle(new Request('http://localhost/openapi/json'))
   await close()

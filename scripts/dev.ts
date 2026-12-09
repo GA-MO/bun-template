@@ -2,30 +2,29 @@ import { createDatabase } from '../src/db/client'
 import { runMigrations } from '../src/db/migrate'
 import { startLocalPostgres } from './local-postgres'
 
-const external = process.env['DATABASE_URL']
-const local = external ? undefined : await startLocalPostgres(new URL('../.data/pglite', import.meta.url).pathname)
-const url = external ?? local?.url ?? ''
-const poolMax = local ? '1' : (process.env['DATABASE_POOL_MAX'] ?? '10')
+async function database() {
+  const external = process.env['DATABASE_URL']
+  if (external) return { url: external, local: undefined, env: {} }
+  const local = await startLocalPostgres(new URL('../.data/pglite', import.meta.url).pathname)
+  console.log(`Local Postgres (PGlite) at ${local.url}, data in .data/pglite`)
+  return { url: local.url, local, env: { DATABASE_URL: local.url, DATABASE_POOL_MAX: '1', DATABASE_PREPARE: 'false' } }
+}
 
-const migrator = createDatabase({ url, poolMax: 1 })
+const { url, local, env } = await database()
+
+const migrator = createDatabase({ url, poolMax: 1, prepare: !local })
 await runMigrations(migrator.db)
 await migrator.close()
 
-console.log(local ? `Local Postgres (PGlite) at ${url}, data in .data/pglite` : 'Using DATABASE_URL')
-
 const app = Bun.spawn(['bun', '--watch', 'src/index.ts'], {
-  env: { ...process.env, DATABASE_URL: url, DATABASE_POOL_MAX: poolMax },
+  env: { ...process.env, ...env },
   stdio: ['inherit', 'inherit', 'inherit']
 })
 
-async function shutdown() {
-  app.kill()
-  await app.exited
-  await local?.stop()
-  process.exit(0)
-}
+const stopApp = () => app.kill('SIGTERM')
+process.on('SIGINT', stopApp)
+process.on('SIGTERM', stopApp)
 
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
 await app.exited
 await local?.stop()
+process.exit(app.exitCode ?? 0)

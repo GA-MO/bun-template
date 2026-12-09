@@ -4,7 +4,11 @@ import { createDatabase } from './db/client'
 import { parseEnv } from './env'
 
 const env = parseEnv(process.env)
-const { db, close } = createDatabase({ url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX })
+const { db, close } = createDatabase({
+  url: env.DATABASE_URL,
+  poolMax: env.DATABASE_POOL_MAX,
+  prepare: env.DATABASE_PREPARE
+})
 const model = await createLanguageModel(env)
 
 const app = createApp({ db, model, docs: env.NODE_ENV !== 'production' }).listen({

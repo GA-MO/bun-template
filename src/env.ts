@@ -16,7 +16,8 @@ const Base = z.object({
   NODE_ENV: Mode.default('development'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10)
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  DATABASE_PREPARE: z.stringbool().default(true)
 })
 
 const Env = z.intersection(Base, Ai).refine((env) => !(env.NODE_ENV === 'production' && env.AI_PROVIDER === 'mock'), {
