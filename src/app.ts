@@ -45,7 +45,7 @@ export function createApp({ db, model, docs, access }: AppOptions) {
     .use(notesModule(notes))
     .use(chatModule(chat))
 
-  guard.protectDocumentedRoutes(app.routes)
+  guard.watch(app)
   return app
 }
 

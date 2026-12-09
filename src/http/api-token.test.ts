@@ -1,9 +1,10 @@
-import { afterAll, describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, spyOn, test } from 'bun:test'
 import { Elysia } from 'elysia'
 import { createTestDatabase } from '../../scripts/local-postgres'
 import { createApp } from '../app'
 import { parseEnv } from '../env'
 import { apiToken, apiTokenDocs } from './api-token'
+import { problemDetails } from './problem'
 
 const database = await createTestDatabase()
 afterAll(() => database.stop())
@@ -173,7 +174,7 @@ describe('rate limit', () => {
       .get('/a', () => 'a', { detail: { ...apiTokenDocs } })
       .get('/b/:id', () => 'b', { detail: { ...apiTokenDocs } })
       .get('/open', () => 'open')
-    guard.protectDocumentedRoutes(app.routes)
+    guard.watch(app)
     const get = (path: string, authorization?: string) =>
       app.handle(
         new Request(`http://localhost${path}`, authorization === undefined ? {} : { headers: { authorization } })
@@ -186,5 +187,71 @@ describe('rate limit', () => {
     expect((await get('/a', auth)).status).toBe(429)
     expect((await get('/b/7', auth)).status).toBe(200)
     expect((await get('/b/8/', auth)).status).toBe(429)
+  })
+
+  test('follows Elysia routing: HEAD, all(), wildcards, optional params, static before params, late routes', async () => {
+    const guard = apiToken({ tokens: [tokenA], perMinute: 100, now: () => 0 })
+    const ran: string[] = []
+    const paid = { detail: { ...apiTokenDocs } }
+    const app = new Elysia()
+      .use(guard.plugin)
+      .get('/paid', () => ran.push('paid'), paid)
+      .all('/any', () => ran.push('any'), paid)
+      .post('/files/*', () => ran.push('files'), { ...paid, parse: 'json' })
+      .post('/items/:id?', () => ran.push('items'), { ...paid, parse: 'json' })
+      .get('/b/:id', () => ran.push('b'), paid)
+      .get('/b/special', () => ran.push('special'))
+    guard.watch(app)
+    app.get('/late', () => ran.push('late'), paid)
+    const call = (method: string, path: string, init: { authorization?: string; body?: string } = {}) =>
+      app.handle(
+        new Request(`http://localhost${path}`, {
+          method,
+          headers: {
+            ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+            ...(init.authorization === undefined ? {} : { authorization: init.authorization })
+          },
+          ...(init.body === undefined ? {} : { body: init.body })
+        })
+      )
+    const strangers: [string, string, string | undefined][] = [
+      ['HEAD', '/paid', undefined],
+      ['GET', '/any', undefined],
+      ['DELETE', '/any', undefined],
+      ['POST', '/files/a/b', '{"broken":'],
+      ['POST', '/items', '{"broken":'],
+      ['POST', '/items/7', '{"broken":'],
+      ['GET', '/b/7', undefined],
+      ['GET', '/late', undefined]
+    ]
+    for (const [method, path, body] of strangers) {
+      const response = await call(method, path, body === undefined ? {} : { body })
+      expect([method, path, response.status]).toEqual([method, path, 401])
+    }
+    expect(ran).toEqual([])
+    expect((await call('GET', '/b/special')).status).toBe(200)
+    expect((await call('HEAD', '/paid', { authorization: `Bearer ${tokenA}` })).status).toBe(200)
+    expect((await call('GET', '/late', { authorization: `Bearer ${tokenA}` })).status).toBe(200)
+  })
+
+  test('refuses a token padded with a no-break space, as go-template does', async () => {
+    const { chat } = setup([tokenA])
+    for (const authorization of [`Bearer ${tokenA} `, ` Bearer ${tokenA}`, `Bearer  ${tokenA}`]) {
+      expect((await chat(authorization)).status).toBe(401)
+    }
+  })
+
+  test('fails closed when the guard was never told which app to watch', async () => {
+    const guard = apiToken({ tokens: [tokenA], perMinute: 1 })
+    const app = new Elysia()
+      .use(guard.plugin)
+      .use(problemDetails)
+      .get('/paid', () => 'paid', { detail: { ...apiTokenDocs } })
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+    const response = await app.handle(new Request('http://localhost/paid'))
+    expect(logged).toHaveBeenCalled()
+    logged.mockRestore()
+    expect(response.status).toBe(500)
+    expect(await response.json()).toMatchObject({ type: 'urn:problem:internal' })
   })
 })

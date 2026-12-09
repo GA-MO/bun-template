@@ -10,7 +10,7 @@ go-template solved the same problem first: [go-template ADR 0011](https://github
 
 ## Decision
 
-`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`. `createApp` mounts its plugin first, before the body limit and the JSON check, builds every module, and then calls `protectDocumentedRoutes(app.routes)`. Every route whose OpenAPI `detail.security` lists `bearer` is protected; nothing else is. A route declares it by spreading `apiTokenDocs` into its `detail`, as `/chat` does. A route therefore cannot document the security scheme without enforcing it, which matches go-template's `guard.protect`.
+`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`. `createApp` mounts its plugin first, before the body limit and the JSON check, and then calls `watch(app)`. From then on the guard reads `app.routes` live, so routes added later count too. Every route whose OpenAPI `detail.security` lists `bearer` is protected; nothing else is. A route declares it by spreading `apiTokenDocs` into its `detail`, as `/chat` does. A route therefore cannot document the security scheme without enforcing it, as with go-template's `guard.protect`. A guard that was never given `watch(app)` answers every request with a 500 instead of letting it through.
 
 ## Contract
 
@@ -38,7 +38,7 @@ Each protected route has its own buckets, keyed by method, route path and token.
 - Comma-separated. Spaces around each entry are trimmed, empty entries are skipped, and duplicates count once.
 - Every entry is at least 16 characters of printable ASCII with no spaces or tabs. Otherwise startup fails and names the entry by its position in the list, never by value: `API_TOKENS: Entry 3 is shorter than 16 characters, generate one with openssl rand -hex 32`.
 
-Header parsing: the header is trimmed, the scheme is everything before the first space and is case-insensitive (`bearer` works), and the token is the rest, trimmed. Only a space separates them, so `Bearer<TAB>token` is a 401.
+Header parsing: spaces and tabs around the header are trimmed, the scheme is everything before the first space and is case-insensitive (`bearer` works), and the token is the rest, trimmed of spaces and tabs. Only a space separates them, so `Bearer<TAB>token` is a 401. Other whitespace, such as a no-break space, stays part of the token, so the token does not match and the answer is 401, as in go-template.
 
 `CHAT_RATE_LIMIT` is a whole number of requests per minute from 1 to 10000, default 10. Each token starts with a full bucket and regains one request every `60 / CHAT_RATE_LIMIT` seconds.
 
@@ -46,7 +46,14 @@ Header parsing: the header is trimmed, the scheme is everything before the first
 
 Elysia runs `onRequest` before routing and parsing; everything route-scoped runs after the body is parsed ([lifecycle](https://elysiajs.com/essential/life-cycle)). A route-scoped hook cannot answer 401 before a 400 for broken JSON: a scoped `onTransform` runs after parsing, and a scoped `onParse` runs before the parser but Elysia 1.4.32 wraps anything it throws in a `ParseError`, so the caller would get 400.
 
-`onRequest` does not know the route, so the plugin keeps its own list of protected routes, built from `app.routes` after every module is mounted. Each path becomes a pattern: `:param` matches one segment, and a trailing slash is allowed because Elysia routes `/chat/` to `/chat`. In case a request reaches a protected route in a form the pattern misses, the plugin also checks in a global `onTransform`, keyed by the route Elysia actually matched. That second check only runs for requests the first one did not see, so no request is counted twice.
+`onRequest` does not know the route, so the plugin matches the request against `app.routes` with Elysia's rules:
+
+- `:param` matches one segment, `:param?` zero or one, and `*` the rest of the path.
+- A trailing slash is allowed, because Elysia routes `/chat/` to `/chat`.
+- HEAD matches a GET route, and a route registered with `.all()` matches every method.
+- When several routes match, a static path wins over one with parameters, and both win over a wildcard, so an open `/b/special` next to a protected `/b/:id` stays open.
+
+`src/http/api-token.test.ts` covers each rule. In case a request reaches a protected route in a form the matcher misses, the plugin checks again in a global `onTransform`, using the route Elysia actually matched. That check runs only for requests the first one did not see, so no request is counted twice. In that case a broken body could answer 400 before 401; no such form is known.
 
 ## Why the default is 10 per minute
 
@@ -54,16 +61,16 @@ The same default as go-template. A person chatting sends a message every few sec
 
 ## Cost
 
-Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requests per setup, order alternating each round, after a 5,000-request warm-up. Bun 1.4.4 on an Apple M4, 1-minute load average 1.96 before and 2.52 after.
+Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requests per setup, order alternating each round, after a 5,000-request warm-up. Bun 1.4.4 on an Apple M4, 1-minute load average 3.33 before and 3.31 after.
 
 | Configured tokens | µs per request, median (range) |
 |---|---|
-| 0 (check off, shared bucket) | 3.94 (3.65 to 4.29) |
-| 1 | 4.04 (3.96 to 4.72) |
-| 10 | 4.66 (4.06 to 5.12) |
-| 100 | 5.32 (5.21 to 7.41) |
+| 0 (no token check; route matching and the shared bucket still run) | 3.69 (3.48 to 4.03) |
+| 1 | 4.19 (4.03 to 4.51) |
+| 10 | 4.76 (4.18 to 5.73) |
+| 100 | 5.47 (5.43 to 5.71) |
 
-At 100 tokens the check adds about 1.4 µs to a request that takes seconds once a model answers.
+Going from no tokens to 100 adds about 1.8 µs per request, against a request that takes seconds once a model answers. The 0-token row is not a baseline without the guard: route matching and the bucket run in every row.
 
 ## Limits
 
