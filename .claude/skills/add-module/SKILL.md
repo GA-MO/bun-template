@@ -11,7 +11,7 @@ Copy the shape of `src/modules/notes/`. Replace `<feature>` with a plural noun s
 2. Model, `src/modules/<feature>/model.ts`. zod only, no Elysia.
    - Request schemas use `z.strictObject` so misspelled fields are rejected.
    - Give every limit a message the caller can act on: `.min(1, 'Name cannot be empty')`.
-   - List queries extend `PageQuery` from `src/lib/pagination.ts`. List responses use `Page(item)`.
+   - List queries take `cursor` and `limit` and return `{ items, nextCursor? }`, as `NoteModel.listQuery` and `NoteList` do. Order by a UUIDv7 `id` so the cursor is the last id ([0007](../../../docs/decisions/0007-errors-and-pagination.md#pagination)).
    - Response timestamps are `z.iso.datetime()` strings.
    - Export the schemas as one object and a type map: `export type <Feature>Model = { [K in keyof typeof <Feature>Model]: z.infer<...> }`.
 3. Service, `src/modules/<feature>/service.ts`. No Elysia, no `src/http`.

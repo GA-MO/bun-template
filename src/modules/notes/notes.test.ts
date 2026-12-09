@@ -98,6 +98,12 @@ describe('notes list pages with cursor and limit, as go-template does', () => {
     for (let i = 0; i < 21; i++) await create(`note ${i}`)
     expect((await list('')).items).toHaveLength(20)
     expect((await list('?cursor=')).items[0]?.title).toBe('note 20')
+    expect((await list('?limit=')).items).toHaveLength(20)
+  })
+
+  test.each(['%2B2', '02'])('reads ?limit=%s as 2, as Go does', async (raw) => {
+    for (const title of ['one', 'two', 'three']) await create(title)
+    expect((await list(`?limit=${raw}`)).items).toHaveLength(2)
   })
 
   test('keeps paging after the note the cursor points at is deleted', async () => {
@@ -134,6 +140,15 @@ describe('notes list pages with cursor and limit, as go-template does', () => {
     expect(status).toBe(422)
     expect(json).toMatchObject({ errors: [{ location }] })
   })
+
+  test.each(['1e1', '0x10', '5.0', '%205', '%20', '99999999999999999999'])(
+    'answers ?limit=%s with the invalid integer message go-template sends',
+    async (raw) => {
+      const { status, json } = await call('GET', `/notes?limit=${raw}`)
+      expect(status).toBe(422)
+      expect(json).toMatchObject({ errors: [{ location: 'query.limit', message: 'invalid integer' }] })
+    }
+  )
 
   test.each([
     ['not-a-cursor', 'not-a-cursor'],

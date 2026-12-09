@@ -1,4 +1,4 @@
-# 0007. Problem-detail errors and page-based pagination
+# 0007. Problem-detail errors and cursor pagination
 
 Date: 2026-12-10. Status: accepted.
 
@@ -13,7 +13,7 @@ Every error response is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) pr
   "detail": "The request body has 2 invalid field(s). First: Title cannot be empty",
   "errors": [
     { "location": "body.title", "message": "Title cannot be empty", "value": "" },
-    { "location": "body", "message": "Unrecognized key: \"extra\"", "value": { "title": "", "extra": 1 } }
+    { "location": "body.extra", "message": "unexpected property", "value": { "title": "", "extra": 1 } }
   ]
 }
 ```
@@ -21,18 +21,27 @@ Every error response is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) pr
 - `title` is the HTTP reason phrase (`Not Found`, `Unprocessable Entity`, `Request Entity Too Large`), as in go-template. `detail` is a sentence the caller can act on. `errors` is present only when there are field errors. There is no `type` or `instance`: go-template sends neither, and RFC 9457 reads a missing `type` as `about:blank`.
 - The kinds live in one table, `problemKinds` in `src/lib/errors.ts`: kind to status and title. A service throws `new AppError('not_found', 'readable detail')`; it never picks a status code.
 - `src/http/problem.ts` maps Elysia's own errors: validation to 422 with one entry per field, unparseable JSON to 400, unknown route to 404, anything unexpected to 500 with a generic detail. The 500 logs the error on the server and does not send it to the client.
-- `location` is where the field sits, written as go-template writes it: `body`, `body.title`, `body.messages[0].parts[1].url`, `query.page`, `path.id`, `header.<name>`, `cookie.<name>`. `fieldError()` in `src/lib/errors.ts` builds every entry.
-- `value` is the rejected value at `location`, as go-template sends it, but only when its JSON is 256 characters or fewer. A long text, a data URL or a whole message is never echoed back, so a 422 stays small and does not repeat a large body to the caller. A missing field has no `value`.
+- `location` is where the field sits, written as go-template writes it: `body`, `body.title`, `body.messages[0].parts[1].url`, `query.limit`, `path.id`, `header.<name>`, `cookie.<name>`.
+- `value` is the rejected value at `location`, as go-template sends it, but only when its JSON is 256 characters or fewer. A long text, a data URL or a whole message is never echoed back, so a 422 stays small and does not repeat a large body to the caller.
+- `issueErrors()` in `src/lib/errors.ts` turns zod issues into entries the way Huma does. A missing field points at the object that should hold it, with the message `expected required property <name> to be present` and the object as `value`. An unknown key gets one entry per key at `body.<key>`, with the message `unexpected property` and the object as `value`. Every other issue keeps its zod message at the field.
+- Malformed JSON (400) has one entry at `body` with the parser's message. A body that is not JSON (415) has one entry at `body`, `unknown content type: <type>`, with the raw body as `value` when it is short.
 - Field messages come from the zod schemas (`'Title cannot be empty'`), so they read as instructions. The `detail` of a 422 repeats the first one; go-template's says `validation failed`.
 
-Compared on 2026-12-10 against go-template 3354330, both dev servers sent the same requests: nine bad bodies on `POST /notes` and `POST /chat`, plus malformed JSON, a 1.1 MB body, a `text/plain` body, a missing note and a bad id. Every 422, 404 and 413 has the same status, content type, `title` and top-level fields, and every `errors[]` entry has `location` and `message`. `value` is optional in both and its presence differs in two cases. For a missing field, go-template points at the parent (`body`) and sends the parent object as `value`, where this template points at the field and sends no `value`. For a file `url`, go-template never sends `value`, where this template sends it when it is 256 characters or fewer. Two cases differ on purpose:
+Compared on 2026-12-10 against go-template 3354330: both dev servers got the same 44 requests: nine bad bodies on `POST /notes` and `POST /chat`, eight other errors (malformed JSON, a 1.1 MB body, a `text/plain` body, an unknown route, a missing note, a bad id), and 27 steps of the notes create, list, cursor and replace flow. Every 422, 404, 413 and 415 has the same status, content type, `title` and top-level fields. For notes, every `errors[]` entry has the same `location`, and the same `value` presence except for NUL (below). The missing-field, unknown-key, cursor, limit and 415 entries have the same message too. These differences remain, each kept for the reason given:
 
-- For malformed JSON (400) and a body that is not JSON (415), go-template adds one `errors` entry at `body` whose `value` is the raw body. This template sends `detail` only: the body failed to parse, and echoing it back tells the caller nothing the detail does not.
-- An unknown key is `body.<key>` in go-template and `body` here, because Elysia reports the unrecognized keys at the object that holds them. The message names the key.
+- Messages. Field messages are this template's own sentences (`Title cannot be empty` where Huma says `expected length >= 1`). The cursor, limit, missing-field, unknown-key and 415 messages are copied from go-template, because a frontend may match on them.
+- NUL in a note field. go-template sends no `value`. This template echoes it like any other short value.
+- A file `url`. go-template never sends `value` for it. This template sends it when it is 256 characters or fewer, the same rule as every other field.
+- A part with an unknown `type` in `/chat`. go-template points at `parts[i].type`; this template points at `parts[i]`, with the same message. zod reports a failed union at the value that failed it, and splitting the part schema to move the path would drop the part shapes from `openapi.json`.
+- Malformed JSON. go-template sends the raw body as `value` and Go's parser message (`unexpected end of JSON input`). This template sends Bun's parser message and no `value`, because Elysia has read the body by the time the parse error reaches the error handler.
+- A repeated query value (`?limit=1&limit=2`). go-template uses the first value and answers 200. This template answers 422, because the caller sent two answers to one question and either guess can be wrong.
+- An unknown route or method. go-template's router answers `404 text/plain` for a path it does not know and `405 text/plain` for `PATCH /notes/{id}`. This template answers both with a 404 problem document, so every error a frontend sees has one shape. Elysia does not tell a wrong method from a wrong path.
+- NUL in `/chat` text. go-template streams an answer; this template answers 422, as it does for notes ([Text fields](#text-fields)).
+- Success responses are `application/json;charset=utf-8`, where go-template sends `application/json`. Both parse the same.
 
 ## Text fields
 
-Every text field is built with `text(label)` from `src/lib/text.ts`. It rejects the NUL character (`\u0000`) with a 422, because Postgres `text` columns cannot store it and the insert would otherwise fail as a 500.
+Every text field is built with `text(label)` from `src/lib/text.ts`. It rejects the NUL character (`\u0000`) with a 422, because Postgres `text` columns cannot store it and the insert would otherwise fail as a 500. `/chat` rejects NUL in the `text` of text and reasoning parts with the same message, so a chat that a later version saves to Postgres fails the same way notes do.
 
 ## JSON only
 
@@ -45,9 +54,13 @@ Every text field is built with `text(label)` from `src/lib/text.ts`. It rejects 
 
 ## Pagination
 
-`GET /notes?page=1&pageSize=20` returns `{ items, page, pageSize, total, totalPages }`.
+`GET /notes?cursor=&limit=20` returns `{ items, nextCursor? }`, the same query and body as go-template, so a frontend pages through either backend with the same code.
 
-- Page numbers fit admin tables, which need "page 3 of 12". Cursor pagination is the better choice for infinite scroll on large tables; add it per module when needed.
-- `page` is 1 to 1,000,000 and `pageSize` 1 to 100. Out-of-range, fractional, non-numeric and repeated values (`?page=1&page=2`) are 422. A page past the end returns an empty `items` with the real `total`.
-- Ordering is newest first with `id` as the tie-breaker, backed by the `notes_newest_first_idx` index, so pages stay stable when two rows share a timestamp.
-- Search (`q`) matches title or body with `ILIKE`. `%`, `_` and `\` in the search text are escaped, so they match themselves.
+- Ordering is newest first by `id`. Ids are UUIDv7 ([0004](0004-database.md)), which sort by creation time, so the next page is `where id < cursor order by id desc`. The query reads one row more than `limit` to know whether a next page exists. The primary key index serves it.
+- `nextCursor` is the last item's id as 16 bytes in unpadded base64url (22 characters), the encoding go-template uses, so a cursor from one backend works on the other for the same row. It is missing on the last page. Pass it back unchanged as `cursor`.
+- A cursor stays valid after its note is deleted, and a note created while paging appears on the first page, not in the middle.
+- `limit` is 1 to 100, default 20, read the way Go's `strconv.Atoi` reads it: digits with an optional sign (`+5` and `05` are 5), and nothing else, so `1e1`, `0x10`, `5.0` and ` 5` are `invalid integer` as in go-template. Out-of-range values get go-template's `expected number >= 1` and `expected number <= 100`. An empty `limit` or `cursor` is the same as leaving it out. Any other cursor that is not 22 base64url characters is a 422 at `query.cursor` with go-template's message. Checked against go-template's dev server on 2026-12-10 with twelve such query strings; every status matched.
+- `openapi.json` describes `limit` as an integer from 1 to 100 but has no `default` key. zod leaves `default` out of the input schema of any field that transforms its value, so the default is in the field's `description` instead.
+- There is no total and no page number. Infinite scroll and "load more" need neither, and counting every row on each page costs a full scan on large tables.
+- Rows created before migration `0002` keep their random UUIDv4 ids, so they list in id order, not creation order. A new project starts with UUIDv7 ids only.
+- Search is not part of the list. The chat tool calls `search(query, limit)` in the notes service, which matches title or body as plain text in any case (`strpos(lower(title || ' ' || body), lower(query))`, as go-template does), so `%` and `_` match themselves.

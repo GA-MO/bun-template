@@ -10,7 +10,7 @@ go-template solved the same problem first: [go-template ADR 0011](https://github
 
 ## Decision
 
-`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`. `createApp` mounts its plugin first, before the body limit and the JSON check, and then calls `watch(app)`. From then on the guard reads `app.routes` live, so routes added later count too. Every route whose OpenAPI `detail.security` lists `bearer` is protected. Open routes stay open unless their path overlaps a protected one (see below). A route declares it by spreading `apiTokenDocs` into its `detail`, as `/chat` does. A route therefore cannot document the security scheme without enforcing it, as with go-template's `guard.protect`. A guard that was never given `watch(app)` answers every request with a 500 instead of letting it through.
+`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`. `createApp` mounts its plugin first, before the body limit and the JSON check, and then calls `watch(app)`. From then on the guard reads `app.routes` live, so routes added later count too. Every route whose OpenAPI `detail.security` lists `bearer` is protected. Open routes stay open unless their path overlaps a protected one (see below). A route declares it by spreading `apiTokenDocs` into its `detail`, as `/chat` does. A route therefore cannot document the security scheme without enforcing it, as with go-template's `guard.protect`. A guard that was never given `watch(app)` answers every request with a 500 problem document instead of letting it through, and logs why on the server.
 
 ## Contract
 

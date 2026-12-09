@@ -18,7 +18,6 @@ Bun + Elysia API template. Postgres through Drizzle, zod for every schema, OpenA
 | `src/http/body-limit.ts`, `json-only.ts` | 413 for bodies over 1 MB, 415 for bodies that are not JSON. |
 | `src/http/api-token.ts` | Bearer token check and per-token, per-route rate limit for every route whose OpenAPI `detail` declares `bearer`. Same contract as go-template. |
 | `src/lib/errors.ts` | `AppError` and the table of problem kinds. Services throw these. |
-| `src/lib/pagination.ts` | Shared page query and page response. |
 | `src/db/schema.ts` | Drizzle tables. `drizzle/` holds the generated SQL migrations. |
 | `src/ai/` | Picks the language model from `AI_PROVIDER`. `demo-model.ts` is demo-only. |
 | `scripts/` | dev server, migrations, OpenAPI export, `check:latest`, local Postgres. |

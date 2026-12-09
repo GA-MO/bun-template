@@ -29,6 +29,19 @@ function isEchoable(value: unknown) {
   return value !== undefined && JSON.stringify(value).length <= maxEchoedValueLength
 }
 
+type Path = readonly (string | number)[]
+
+function locationOf(part: RequestPart, path: Path) {
+  return path.reduce<string>(
+    (at, segment) => (/^\d+$/.test(String(segment)) ? `${at}[${segment}]` : `${at}.${segment}`),
+    part
+  )
+}
+
+function entry(location: string, message: string, value: unknown): FieldError {
+  return isEchoable(value) ? { location, message, value } : { location, message }
+}
+
 export function fieldError({
   in: part,
   path,
@@ -36,16 +49,41 @@ export function fieldError({
   input
 }: {
   in: RequestPart
-  path: readonly (string | number)[]
+  path: Path
   message: string
   input: unknown
 }): FieldError {
-  const location = path.reduce<string>(
-    (at, segment) => (/^\d+$/.test(String(segment)) ? `${at}[${segment}]` : `${at}.${segment}`),
-    part
-  )
-  const value = path.reduce<unknown>(child, input)
-  return isEchoable(value) ? { location, message, value } : { location, message }
+  return entry(locationOf(part, path), message, path.reduce<unknown>(child, input))
+}
+
+export type Issue = { code?: string | undefined; path: Path; message: string; keys?: readonly string[] | undefined }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function issueErrors({
+  in: part,
+  issues,
+  input
+}: {
+  in: RequestPart
+  issues: readonly Issue[]
+  input: unknown
+}): FieldError[] {
+  return issues.flatMap(({ code, path, message, keys }) => {
+    if (code === 'unrecognized_keys' && keys) {
+      const parent = path.reduce<unknown>(child, input)
+      return keys.map((key) => entry(locationOf(part, [...path, key]), 'unexpected property', parent))
+    }
+    const key = path.at(-1)
+    const parentPath = path.slice(0, -1)
+    const parent = parentPath.reduce<unknown>(child, input)
+    if (code === 'invalid_type' && key !== undefined && isRecord(parent) && !Object.hasOwn(parent, key)) {
+      return [entry(locationOf(part, parentPath), `expected required property ${key} to be present`, parent)]
+    }
+    return [fieldError({ in: part, path, message, input })]
+  })
 }
 
 export class AppError extends Error {

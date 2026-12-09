@@ -1,6 +1,6 @@
 import { Elysia, type ValidationError } from 'elysia'
 import { z } from 'zod'
-import { AppError, fieldError, type ProblemKind, problemKinds, type RequestPart } from '../lib/errors'
+import { AppError, type Issue, issueErrors, type ProblemKind, problemKinds, type RequestPart } from '../lib/errors'
 
 export const Problem = z
   .object({
@@ -10,7 +10,7 @@ export const Problem = z
     errors: z
       .array(
         z.object({
-          location: z.string().meta({ examples: ['body.messages[0].parts[1].url', 'query.page', 'path.id'] }),
+          location: z.string().meta({ examples: ['body.messages[0].parts[1].url', 'query.limit', 'path.id'] }),
           message: z.string(),
           value: z.unknown().optional().meta({ description: 'The rejected value, when it is short' })
         })
@@ -33,20 +33,29 @@ function isMappedPart(value: string): value is keyof typeof requestParts {
   return Object.hasOwn(requestParts, value)
 }
 
+function issuesOf(error: Readonly<ValidationError>): Issue[] {
+  if (error.model instanceof z.ZodType) {
+    const parsed = error.model.safeParse(error.value)
+    if (!parsed.success) {
+      return parsed.error.issues.map((issue) => ({
+        ...issue,
+        path: issue.path.map((segment) => (typeof segment === 'number' ? segment : String(segment)))
+      }))
+    }
+  }
+  return error.all.map(({ path, message }) => ({
+    path: path === 'root' ? [] : path.split('.').filter(Boolean),
+    message: message ?? 'Invalid value'
+  }))
+}
+
 function fromValidation(error: Readonly<ValidationError>) {
   if (!isMappedPart(error.type)) {
     console.error(error)
     return new AppError('internal', 'The server built a response it could not send.')
   }
   const { part, name } = requestParts[error.type]
-  const errors = error.all.map(({ path, message }) =>
-    fieldError({
-      in: part,
-      path: path === 'root' ? [] : path.split('.').filter(Boolean),
-      message: message ?? 'Invalid value',
-      input: error.value
-    })
-  )
+  const errors = issueErrors({ in: part, issues: issuesOf(error), input: error.value })
   const first = errors[0]
   const detail = first
     ? `The ${name} has ${errors.length} invalid field(s). First: ${first.message}`
@@ -86,13 +95,16 @@ export const problemDetails = new Elysia({ name: 'problem-details' })
         return problemResponse(error)
       case 'VALIDATION':
         return problemResponse(fromValidation(error))
-      case 'PARSE':
+      case 'PARSE': {
+        const message = error.cause instanceof Error ? error.cause.message : 'The body is not valid JSON'
         return problemResponse(
-          simple(
+          new AppError(
             'bad_request',
-            'The request body could not be read. Send valid JSON with content-type: application/json.'
+            'The request body could not be read. Send valid JSON with content-type: application/json.',
+            [{ location: 'body', message }]
           )
         )
+      }
       case 'NOT_FOUND':
         return problemResponse(simple('not_found', `No route matches ${request.method} ${path}.`))
       case 'INVALID_COOKIE_SIGNATURE':

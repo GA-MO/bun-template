@@ -10,7 +10,7 @@ One file per choice. Each names what was chosen, what was rejected, and the evid
 | [0004](0004-database.md) | Postgres, Drizzle 0.45 stable, Bun.SQL driver |
 | [0005](0005-tests-on-pglite.md) | Tests on PGlite over the Postgres wire protocol, no Docker, no mocks |
 | [0006](0006-module-layout.md) | `src/modules/<feature>/{index,service,model}.ts`, layer rule enforced by lint |
-| [0007](0007-errors-and-pagination.md) | RFC 9457 problem details and page-based pagination |
+| [0007](0007-errors-and-pagination.md) | RFC 9457 problem details and cursor pagination |
 | [0008](0008-lint-and-format.md) | Biome for lint and format, with a Grit rule that bans `as` |
 | [0009](0009-typescript.md) | TypeScript 7 at its strictest |
 | [0010](0010-ai.md) | AI SDK 7 with the OpenRouter provider, tested with the SDK mock model |

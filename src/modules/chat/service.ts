@@ -56,10 +56,10 @@ export function createChatTools(notes: NotesService) {
       description: 'Search the user notes by words in the title or body. Returns the newest matches first.',
       inputSchema: ChatModel.searchNotesInput,
       execute: async ({ query, limit }) => {
-        const page = await notes.list({ q: query, page: 1, pageSize: limit })
+        const found = await notes.search(query, limit)
         return {
-          total: page.total,
-          notes: page.items.map(({ id, title, body }) => ({ id, title, excerpt: body.slice(0, 280) }))
+          total: found.total,
+          notes: found.notes.map(({ id, title, body }) => ({ id, title, excerpt: body.slice(0, 280) }))
         }
       }
     })

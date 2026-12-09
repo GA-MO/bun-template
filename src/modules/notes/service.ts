@@ -1,9 +1,8 @@
-import { count, desc, eq, ilike, or, sql } from 'drizzle-orm'
+import { count, desc, eq, lt, sql } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { notes } from '../../db/schema'
 import { AppError } from '../../lib/errors'
-import { offsetOf, toPage } from '../../lib/pagination'
-import type { NoteModel, NotePage } from './model'
+import { encodeCursor, type NoteList, type NoteModel } from './model'
 
 type NoteRow = typeof notes.$inferSelect
 
@@ -17,30 +16,30 @@ function toNote(row: NoteRow): NoteModel['note'] {
   }
 }
 
-function escapeLike(text: string) {
-  return text.replace(/[\\%_]/g, (char) => `\\${char}`)
-}
-
 function notFound(id: string) {
   return new AppError('not_found', `No note has id ${id}. It may have been deleted.`)
 }
 
 export function createNotesService(db: Database) {
   return {
-    async list(query: NoteModel['listQuery']): Promise<NotePage> {
-      const pattern = query.q ? `%${escapeLike(query.q)}%` : undefined
-      const where = pattern ? or(ilike(notes.title, pattern), ilike(notes.body, pattern)) : undefined
-      const [rows, [totals]] = await Promise.all([
-        db
-          .select()
-          .from(notes)
-          .where(where)
-          .orderBy(desc(notes.createdAt), desc(notes.id))
-          .limit(query.pageSize)
-          .offset(offsetOf(query)),
-        db.select({ total: count() }).from(notes).where(where)
-      ])
-      return toPage(rows.map(toNote), totals?.total ?? 0, query)
+    async list({ cursor, limit }: NoteModel['listQuery']): Promise<NoteList> {
+      const rows = await db
+        .select()
+        .from(notes)
+        .where(cursor ? lt(notes.id, cursor) : undefined)
+        .orderBy(desc(notes.id))
+        .limit(limit + 1)
+      const items = rows.slice(0, limit).map(toNote)
+      const last = items.at(-1)
+      return rows.length > limit && last ? { items, nextCursor: encodeCursor(last.id) } : { items }
+    },
+
+    async search(query: string, limit: number) {
+      const matches = sql`strpos(lower(${notes.title} || ' ' || ${notes.body}), lower(${query})) > 0`
+      const rows = await db.select().from(notes).where(matches).orderBy(desc(notes.id)).limit(limit)
+      if (rows.length < limit) return { total: rows.length, notes: rows.map(toNote) }
+      const [totals] = await db.select({ total: count() }).from(notes).where(matches)
+      return { total: totals?.total ?? rows.length, notes: rows.map(toNote) }
     },
 
     async get(id: string) {
@@ -55,10 +54,10 @@ export function createNotesService(db: Database) {
       return toNote(row)
     },
 
-    async update(id: string, patch: NoteModel['update']) {
+    async replace(id: string, input: NoteModel['create']) {
       const [row] = await db
         .update(notes)
-        .set({ ...patch, updatedAt: sql`now()` })
+        .set({ ...input, updatedAt: sql`now()` })
         .where(eq(notes.id, id))
         .returning()
       if (!row) throw notFound(id)

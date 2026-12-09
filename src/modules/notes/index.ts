@@ -1,15 +1,15 @@
 import { Elysia } from 'elysia'
 import { problemDetails, problemRef } from '../../http/problem'
-import { NoteModel, NotePage } from './model'
+import { NoteList, NoteModel } from './model'
 import type { NotesService } from './service'
 
 export const notesModule = (notes: NotesService) =>
   new Elysia({ prefix: '/notes', tags: ['Notes'] })
     .use(problemDetails)
-    .model({ Note: NoteModel.note, NotePage })
+    .model({ Note: NoteModel.note, NoteList })
     .get('', ({ query }) => notes.list(query), {
       query: NoteModel.listQuery,
-      response: { 200: 'NotePage', 422: 'Problem' },
+      response: { 200: 'NoteList', 422: 'Problem' },
       detail: { summary: 'List notes, newest first' }
     })
     .get('/:id', ({ params }) => notes.get(params.id), {
@@ -23,12 +23,12 @@ export const notesModule = (notes: NotesService) =>
       response: { 201: 'Note', 422: 'Problem' },
       detail: { summary: 'Create a note' }
     })
-    .patch('/:id', ({ params, body }) => notes.update(params.id, body), {
+    .put('/:id', ({ params, body }) => notes.replace(params.id, body), {
       params: NoteModel.params,
       parse: 'json',
-      body: NoteModel.update,
+      body: NoteModel.create,
       response: { 200: 'Note', 404: 'Problem', 422: 'Problem' },
-      detail: { summary: 'Change the title or body of a note' }
+      detail: { summary: 'Replace the title and body of a note' }
     })
     .delete(
       '/:id',

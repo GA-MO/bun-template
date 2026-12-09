@@ -4,7 +4,7 @@ A starting point for Bun backends, including AI backends. Elysia for HTTP, zod f
 
 It ships two example modules:
 
-- `notes`: CRUD with pagination, search and RFC 9457 errors.
+- `notes`: CRUD with cursor pagination and RFC 9457 errors, interchangeable with go-template's `/notes`.
 - `chat`: a streaming chat endpoint whose assistant can call one tool, `searchNotes`.
 
 ## Requirements
@@ -147,7 +147,7 @@ src/
     notes/            index.ts routes, service.ts logic, model.ts zod
     chat/
   http/problem.ts     RFC 9457 error responses
-  lib/                errors, pagination
+  lib/                errors, text
   db/                 Drizzle schema, client, migrator
   ai/                 language model selection, demo model
 drizzle/              SQL migrations

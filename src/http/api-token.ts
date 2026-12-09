@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { type Problem, problemRef } from './problem'
+import { AppError } from '../lib/errors'
+import { type Problem, problemRef, problemResponse } from './problem'
 
 export type ApiTokenOptions = {
   tokens: readonly string[]
@@ -169,7 +170,7 @@ export function apiToken({ tokens, perMinute, now = () => performance.now() }: A
     .onRequest(({ request }) => {
       if (!readRoutes) {
         console.error('apiToken: call watch(app) after mounting the routes it should protect')
-        return new Response('Server misconfigured', { status: 500 })
+        return problemResponse(new AppError('internal', 'The request failed on our side. Try again later.'))
       }
       const route = protectedRouteFor(request, readRoutes())
       return route ? check(request, route) : undefined

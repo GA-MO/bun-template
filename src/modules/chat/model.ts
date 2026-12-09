@@ -1,11 +1,13 @@
 import { z } from 'zod'
-import { text } from '../../lib/text'
+import { nulMessage, text } from '../../lib/text'
 
 const base64DataUrl =
   /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[^;,]*)*;base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})$/
 
-const filePart = z.strictObject(
-  {
+const filePartKeys = new Set(['type', 'mediaType', 'filename', 'url', 'providerMetadata'])
+
+const filePart = z
+  .looseObject({
     type: z.enum(['file', 'reasoning-file']),
     mediaType: z.string().min(1).max(255),
     filename: z.string().max(255).optional(),
@@ -16,14 +18,16 @@ const filePart = z.strictObject(
         'url must be a base64 data URL such as data:image/png;base64,iVBORw0KGgo=. Remote URLs are not accepted.'
       ),
     providerMetadata: z.record(z.string(), z.unknown()).optional()
-  },
-  {
-    error: (issue) =>
-      issue.code === 'unrecognized_keys'
-        ? `File parts accept only type, mediaType, filename, url and providerMetadata. Remove ${issue.keys.join(', ')}.`
-        : undefined
-  }
-)
+  })
+  .superRefine((value, context) => {
+    const extra = Object.keys(value).filter((key) => !filePartKeys.has(key))
+    if (extra.length > 0) {
+      context.addIssue({
+        code: 'custom',
+        message: `File parts accept only type, mediaType, filename, url and providerMetadata. Remove ${extra.join(', ')}.`
+      })
+    }
+  })
 
 export const callableToolName = /^[\w-]{1,64}$/
 
@@ -40,15 +44,22 @@ const inventedToolPartType = z.string().refine((type) => {
   )
 })
 
-const part = z.union(
-  [
-    z.looseObject({ type: z.enum(['text', 'reasoning', 'step-start']) }),
-    z.looseObject({ type: z.templateLiteral(['tool-', z.string().regex(callableToolName)]) }),
-    z.looseObject({ type: inventedToolPartType, state: z.enum(['output-available', 'output-error']) }),
-    filePart
-  ],
-  'Part type must be text, reasoning, step-start, file, reasoning-file or tool-<name> (name up to 64 letters, digits, _ or -).'
-)
+const part = z
+  .union(
+    [
+      z.looseObject({ type: z.enum(['text', 'reasoning', 'step-start']) }),
+      z.looseObject({ type: z.templateLiteral(['tool-', z.string().regex(callableToolName)]) }),
+      z.looseObject({ type: inventedToolPartType, state: z.enum(['output-available', 'output-error']) }),
+      filePart
+    ],
+    'Part type must be text, reasoning, step-start, file, reasoning-file or tool-<name> (name up to 64 letters, digits, _ or -).'
+  )
+  .superRefine((value, context) => {
+    const content = value.type === 'text' || value.type === 'reasoning' ? value['text'] : undefined
+    if (typeof content === 'string' && content.includes('\u0000')) {
+      context.addIssue({ code: 'custom', path: ['text'], message: nulMessage('text') })
+    }
+  })
 
 const uiMessage = z.looseObject({
   id: z.string().min(1).max(100),

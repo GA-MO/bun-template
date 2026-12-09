@@ -37,7 +37,7 @@
                   "type": "string",
                   "examples": [
                     "body.messages[0].parts[1].url",
-                    "query.page",
+                    "query.limit",
                     "path.id"
                   ]
                 },
@@ -96,7 +96,7 @@
           "updatedAt"
         ]
       },
-      "NotePage": {
+      "NoteList": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
@@ -136,33 +136,13 @@
               ]
             }
           },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "totalPages": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "nextCursor": {
+            "description": "Pass as cursor to get the next page. Missing on the last page.",
+            "type": "string"
           }
         },
         "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total",
-          "totalPages"
+          "items"
         ]
       }
     }
@@ -196,34 +176,24 @@
         "summary": "List notes, newest first",
         "parameters": [
           {
-            "name": "page",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1000000
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
+              "description": "nextCursor from the previous page. Leave out for the first page.",
               "type": "string",
-              "maxLength": 100
+              "pattern": "^(?:[A-Za-z0-9_-]{22})?$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Notes per page, 1 to 100. Leave out or empty for 20."
             }
           }
         ],
@@ -233,7 +203,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotePage"
+                  "$ref": "#/components/schemas/NoteList"
                 }
               }
             }
@@ -360,11 +330,11 @@
         },
         "operationId": "getNotesById"
       },
-      "patch": {
+      "put": {
         "tags": [
           "Notes"
         ],
-        "summary": "Change the title or body of a note",
+        "summary": "Replace the title and body of a note",
         "parameters": [
           {
             "name": "id",
@@ -390,10 +360,14 @@
                     "maxLength": 200
                   },
                   "body": {
+                    "default": "",
                     "type": "string",
                     "maxLength": 10000
                   }
                 },
+                "required": [
+                  "title"
+                ],
                 "additionalProperties": false
               }
             }
@@ -432,7 +406,7 @@
             }
           }
         },
-        "operationId": "patchNotesById"
+        "operationId": "putNotesById"
       },
       "delete": {
         "tags": [
@@ -688,7 +662,7 @@
                                   "mediaType",
                                   "url"
                                 ],
-                                "additionalProperties": false
+                                "additionalProperties": {}
                               }
                             ]
                           }
