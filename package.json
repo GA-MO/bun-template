@@ -23,7 +23,8 @@
     "check:latest": "bun scripts/check-latest.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun scripts/migrate.ts",
-    "bench:validation": "bun bench/validation/run.ts"
+    "bench:validation": "bun bench/validation/run.ts",
+    "bench:validators": "bun bench/validation/validators.ts"
   },
   "dependencies": {
     "@ai-sdk/provider": "4.0.40",
