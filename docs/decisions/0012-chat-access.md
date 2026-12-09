@@ -34,11 +34,11 @@ A person chatting sends a message every 10 seconds at the fastest, which is 6 a 
 
 ## Why the token check runs in `onTransform`
 
-Elysia runs parse, then transform, then schema validation, then `beforeHandle` ([lifecycle](https://elysiajs.com/essential/life-cycle)). A scoped `onTransform` runs before validation, so a stranger cannot probe the body schema through 422 answers. It also applies only to the module that uses the plugin; `src/http/api-token.test.ts` checks that `/notes` stays open. One limit: JSON parsing runs before transform, so a missing or malformed JSON body without a token gets the 400 parse problem instead of 401, and the app-wide 413 and 415 checks run earlier still. None of these reveal anything about the API. A scoped `onParse` hook does not help: routes with `parse: 'json'` skip `onParse` hooks.
+Elysia runs parse, then transform, then schema validation, then `beforeHandle` ([lifecycle](https://elysiajs.com/essential/life-cycle)). A scoped `onTransform` runs before validation, so a stranger cannot probe the body schema through 422 answers. It also applies only to the module that uses the plugin; `src/http/api-token.test.ts` checks that `/notes` stays open. One limit: JSON parsing runs before transform, so a missing or malformed JSON body without a token gets the 400 parse problem instead of 401, and the app-wide 413 and 415 checks run earlier still. None of these reveal anything about the API. A scoped `onParse` hook does not help: it runs before the JSON parser, but Elysia 1.4.32 wraps anything thrown during parsing in a `ParseError`, so a missing token would answer 400 instead of 401.
 
 ## Cost
 
-Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requests per setup, order alternating each round, after a 5,000-request warm-up. Bun 1.4.4 on an Apple M4.
+Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requests per setup, order alternating each round, after a 5,000-request warm-up. Bun 1.4.4 on an idle Apple M4.
 
 | Configured tokens | µs per request, median (range) |
 |---|---|
@@ -47,7 +47,7 @@ Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requ
 | 10 | 4.83 (3.86 to 5.97) |
 | 100 | 6.67 (4.91 to 9.74) |
 
-The ranges overlap: the check adds well under a microsecond for a handful of tokens and about 2.6 µs at 100, against a chat request that takes seconds. A first, sequential run without alternation reported 20.9 µs for 10 tokens; it did not reproduce once the order alternated, so it is not used.
+The ranges overlap: the check adds well under a microsecond for a handful of tokens and about 2.6 µs at 100, against a chat request that takes seconds. Absolute numbers rise several-fold when the machine is busy, but the ratios between setups hold. A first run reported 20.9 µs for 10 tokens; it did not reproduce on rerun, so it is not used.
 
 ## Limits
 
