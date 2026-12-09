@@ -17,6 +17,8 @@ export type RequestPart = 'body' | 'query' | 'path' | 'header' | 'cookie'
 
 const maxEchoedValueLength = 256
 
+const maxEntries = 20
+
 function child(node: unknown, segment: string | number): unknown {
   if (Array.isArray(node)) return /^\d+$/.test(String(segment)) ? node[Number(segment)] : undefined
   if (typeof node === 'object' && node !== null && Object.hasOwn(node, segment)) {
@@ -71,19 +73,24 @@ export function issueErrors({
   issues: readonly Issue[]
   input: unknown
 }): FieldError[] {
-  return issues.flatMap(({ code, path, message, keys }) => {
-    if (code === 'unrecognized_keys' && keys) {
-      const parent = path.reduce<unknown>(child, input)
-      return keys.map((key) => entry(locationOf(part, [...path, key]), 'unexpected property', parent))
-    }
-    const key = path.at(-1)
-    const parentPath = path.slice(0, -1)
-    const parent = parentPath.reduce<unknown>(child, input)
-    if (code === 'invalid_type' && key !== undefined && isRecord(parent) && !Object.hasOwn(parent, key)) {
-      return [entry(locationOf(part, parentPath), `expected required property ${key} to be present`, parent)]
-    }
-    return [fieldError({ in: part, path, message, input })]
-  })
+  return issues
+    .slice(0, maxEntries)
+    .flatMap(({ code, path, message, keys }) => {
+      if (code === 'unrecognized_keys' && keys) {
+        const parent = path.reduce<unknown>(child, input)
+        const at = locationOf(part, path)
+        const value = isEchoable(parent) ? parent : undefined
+        return keys.slice(0, maxEntries).map((key) => entry(`${at}.${key}`, 'unexpected property', value))
+      }
+      const key = path.at(-1)
+      const parentPath = path.slice(0, -1)
+      const parent = parentPath.reduce<unknown>(child, input)
+      if (code === 'invalid_type' && key !== undefined && isRecord(parent) && !Object.hasOwn(parent, key)) {
+        return [entry(locationOf(part, parentPath), `expected required property ${key} to be present`, parent)]
+      }
+      return [fieldError({ in: part, path, message, input })]
+    })
+    .slice(0, maxEntries)
 }
 
 export class AppError extends Error {

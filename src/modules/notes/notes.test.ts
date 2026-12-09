@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { sql } from 'drizzle-orm'
+import { z } from 'zod'
 import { createTestDatabase } from '../../../scripts/local-postgres'
 import { client, openAccess } from '../../../test/http'
 import { createApp } from '../../app'
@@ -267,6 +268,23 @@ describe('notes errors have the same problem body as go-template', () => {
         { location: 'body.pinned', message: 'unexpected property', value: { title: 'a', pinned: true, color: 'red' } },
         { location: 'body.color', message: 'unexpected property' }
       ]
+    })
+  })
+
+  test('answers a body with 50,000 unknown keys quickly with at most 20 entries', async () => {
+    const body = Object.fromEntries([['title', 'a'], ...Array.from({ length: 50_000 }, (_, i) => [`k${i}`, 0])])
+    const started = performance.now()
+    const { status, json } = await call('POST', '/notes', body)
+    expect(performance.now() - started).toBeLessThan(2000)
+    expect(status).toBe(422)
+    const { errors } = z.object({ errors: z.array(z.record(z.string(), z.unknown())) }).parse(json)
+    expect(errors).toHaveLength(20)
+    expect(errors[0]).toStrictEqual({ location: 'body.k0', message: 'unexpected property' })
+  })
+
+  test('reports an unknown key made of digits as body.<key>, as Huma does', async () => {
+    expect((await call('POST', '/notes', { title: 'a', 123: 1 })).json).toMatchObject({
+      errors: [{ location: 'body.123', message: 'unexpected property' }]
     })
   })
 

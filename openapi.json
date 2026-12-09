@@ -662,7 +662,7 @@
                                   "mediaType",
                                   "url"
                                 ],
-                                "additionalProperties": {}
+                                "additionalProperties": false
                               }
                             ]
                           }

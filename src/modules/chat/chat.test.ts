@@ -374,6 +374,20 @@ describe('POST /chat', () => {
     expect(model.doStreamCalls).toHaveLength(0)
   })
 
+  test('accepts a NUL character the model wrote, so a stored chat keeps working', async () => {
+    const model = scriptedModel()
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {
+      messages: [
+        { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+        { id: 'm2', role: 'assistant', parts: [{ type: 'text', text: 'a\u0000b' }] },
+        { id: 'm3', role: 'user', parts: [{ type: 'text', text: 'and then?' }] }
+      ]
+    })
+    expect(response.status).toBe(200)
+    expect(await response.text()).not.toContain('"type":"error"')
+    expect(model.doStreamCalls.length).toBeGreaterThan(0)
+  })
+
   test('accepts a base64 data URL file from the client', async () => {
     const model = scriptedModel()
     const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {

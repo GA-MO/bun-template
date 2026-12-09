@@ -28,6 +28,7 @@ const filePart = z
       })
     }
   })
+  .meta({ additionalProperties: false })
 
 export const callableToolName = /^[\w-]{1,64}$/
 
@@ -44,28 +45,31 @@ const inventedToolPartType = z.string().refine((type) => {
   )
 })
 
-const part = z
-  .union(
-    [
-      z.looseObject({ type: z.enum(['text', 'reasoning', 'step-start']) }),
-      z.looseObject({ type: z.templateLiteral(['tool-', z.string().regex(callableToolName)]) }),
-      z.looseObject({ type: inventedToolPartType, state: z.enum(['output-available', 'output-error']) }),
-      filePart
-    ],
-    'Part type must be text, reasoning, step-start, file, reasoning-file or tool-<name> (name up to 64 letters, digits, _ or -).'
-  )
-  .superRefine((value, context) => {
-    const content = value.type === 'text' || value.type === 'reasoning' ? value['text'] : undefined
-    if (typeof content === 'string' && content.includes('\u0000')) {
-      context.addIssue({ code: 'custom', path: ['text'], message: nulMessage('text') })
-    }
-  })
+const part = z.union(
+  [
+    z.looseObject({ type: z.enum(['text', 'reasoning', 'step-start']) }),
+    z.looseObject({ type: z.templateLiteral(['tool-', z.string().regex(callableToolName)]) }),
+    z.looseObject({ type: inventedToolPartType, state: z.enum(['output-available', 'output-error']) }),
+    filePart
+  ],
+  'Part type must be text, reasoning, step-start, file, reasoning-file or tool-<name> (name up to 64 letters, digits, _ or -).'
+)
 
-const uiMessage = z.looseObject({
-  id: z.string().min(1).max(100),
-  role: z.enum(['user', 'assistant'], 'role must be user or assistant'),
-  parts: z.array(part).min(1).max(50)
-})
+const uiMessage = z
+  .looseObject({
+    id: z.string().min(1).max(100),
+    role: z.enum(['user', 'assistant'], 'role must be user or assistant'),
+    parts: z.array(part).min(1).max(50)
+  })
+  .superRefine((message, context) => {
+    if (message.role !== 'user') return
+    message.parts.forEach((part, index) => {
+      const content = part.type === 'text' || part.type === 'reasoning' ? part['text'] : undefined
+      if (typeof content === 'string' && content.includes('\u0000')) {
+        context.addIssue({ code: 'custom', path: ['parts', index, 'text'], message: nulMessage('text') })
+      }
+    })
+  })
 
 export const ChatModel = {
   body: z.strictObject({
