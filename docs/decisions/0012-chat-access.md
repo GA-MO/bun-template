@@ -10,7 +10,7 @@ go-template solved the same problem first: [go-template ADR 0011](https://github
 
 ## Decision
 
-`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`. `createApp` mounts its plugin first, before the body limit and the JSON check, and then calls `watch(app)`. From then on the guard reads `app.routes` live, so routes added later count too. Every route whose OpenAPI `detail.security` lists `bearer` is protected; nothing else is. A route declares it by spreading `apiTokenDocs` into its `detail`, as `/chat` does. A route therefore cannot document the security scheme without enforcing it, as with go-template's `guard.protect`. A guard that was never given `watch(app)` answers every request with a 500 instead of letting it through.
+`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`. `createApp` mounts its plugin first, before the body limit and the JSON check, and then calls `watch(app)`. From then on the guard reads `app.routes` live, so routes added later count too. Every route whose OpenAPI `detail.security` lists `bearer` is protected. Open routes stay open unless their path overlaps a protected one (see below). A route declares it by spreading `apiTokenDocs` into its `detail`, as `/chat` does. A route therefore cannot document the security scheme without enforcing it, as with go-template's `guard.protect`. A guard that was never given `watch(app)` answers every request with a 500 instead of letting it through.
 
 ## Contract
 
@@ -46,14 +46,17 @@ Header parsing: spaces and tabs around the header are trimmed, the scheme is eve
 
 Elysia runs `onRequest` before routing and parsing; everything route-scoped runs after the body is parsed ([lifecycle](https://elysiajs.com/essential/life-cycle)). A route-scoped hook cannot answer 401 before a 400 for broken JSON: a scoped `onTransform` runs after parsing, and a scoped `onParse` runs before the parser but Elysia 1.4.32 wraps anything it throws in a `ParseError`, so the caller would get 400.
 
-`onRequest` does not know the route, so the plugin matches the request against `app.routes` with Elysia's rules:
+`onRequest` does not know which route Elysia will pick, and copying Elysia's choice exactly (method trees, segment-by-segment priority, Bun's native router under `listen`) failed review twice. So the guard does not pick a route. It asks for a token whenever **any** protected route could answer the request:
 
-- `:param` matches one segment, `:param?` zero or one, and `*` the rest of the path.
-- A trailing slash is allowed, because Elysia routes `/chat/` to `/chat`.
-- HEAD matches a GET route, and a route registered with `.all()` matches every method.
-- When several routes match, a static path wins over one with parameters, and both win over a wildcard, so an open `/b/special` next to a protected `/b/:id` stays open.
+- The method is compatible: the same method, a route registered with `.all()`, or HEAD on a GET route.
+- The path matches the route's pattern: `:param` is one segment, `:param?` is zero or one, `*` is any rest of the path, and a trailing slash is allowed, because Elysia routes `/chat/` to `/chat`.
 
-`src/http/api-token.test.ts` covers each rule. In case a request reaches a protected route in a form the matcher misses, the plugin checks again in a global `onTransform`, using the route Elysia actually matched. That check runs only for requests the first one did not see, so no request is counted twice. In that case a broken body could answer 400 before 401; no such form is known.
+The guard reads `app.routes` on every request, keyed by route object, so routes added or replaced after `watch(app)` count too. In case a request reaches a protected route in a form the patterns miss, a global `onTransform` checks again, using the route template Elysia actually matched and the same any-match rule. It runs only for requests the first check did not see, so no request is counted twice. `src/http/api-token.test.ts` covers each of these cases, including the overlapping routes that broke the first two versions.
+
+Two consequences of failing closed:
+
+- An open route that overlaps a protected pattern also needs a token. With `/b/:id` protected, an open `/b/special` answers 401 without one. Give paid routes their own path prefix.
+- A protected route whose static path has non-ASCII characters is compared with the percent-encoded request path, so it falls through to the `onTransform` check: still 401, but a broken body there answers 400 first. Keep protected paths ASCII.
 
 ## Why the default is 10 per minute
 
@@ -61,16 +64,16 @@ The same default as go-template. A person chatting sends a message every few sec
 
 ## Cost
 
-Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requests per setup, order alternating each round, after a 5,000-request warm-up. Bun 1.4.4 on an Apple M4, 1-minute load average 3.33 before and 3.31 after.
+Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requests per setup, order alternating each round, after a 5,000-request warm-up. Bun 1.4.4 on an Apple M4, 1-minute load average 3.28 before and after.
 
 | Configured tokens | µs per request, median (range) |
 |---|---|
-| 0 (no token check; route matching and the shared bucket still run) | 3.69 (3.48 to 4.03) |
-| 1 | 4.19 (4.03 to 4.51) |
-| 10 | 4.76 (4.18 to 5.73) |
-| 100 | 5.47 (5.43 to 5.71) |
+| 0 (no token check; route matching and the shared bucket still run) | 4.39 (3.40 to 5.11) |
+| 1 | 5.45 (3.98 to 6.46) |
+| 10 | 4.46 (4.27 to 6.52) |
+| 100 | 5.89 (5.44 to 9.61) |
 
-Going from no tokens to 100 adds about 1.8 µs per request, against a request that takes seconds once a model answers. The 0-token row is not a baseline without the guard: route matching and the bucket run in every row.
+The ranges overlap in every row, and the medians are within 1.5 µs of each other, against a request that takes seconds once a model answers. The 0-token row is not a baseline without the guard: route matching and the bucket run in every row.
 
 ## Limits
 

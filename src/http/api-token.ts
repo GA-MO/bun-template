@@ -90,7 +90,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest()
 
 type AppRoute = { method: string; path: string; hooks: unknown }
 
-type KnownRoute = { key: string; method: string; path: string; pattern: RegExp; rank: number; isProtected: boolean }
+type KnownRoute = { key: string; method: string; path: string; pattern: RegExp; isProtected: boolean }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -99,17 +99,11 @@ function routePattern(path: string) {
     .split('/')
     .filter(Boolean)
     .map((segment) => {
-      if (segment === '*') return '(?:/.*)?'
       if (segment.startsWith(':')) return segment.endsWith('?') ? '(?:/[^/]+)?' : '/[^/]+'
-      return `/${escapeRegExp(segment)}`
+      return `/${segment.split('*').map(escapeRegExp).join('.*')}`
     })
     .join('')
-  return new RegExp(`^${body}/?$`)
-}
-
-function routeRank(path: string) {
-  if (path.split('/').includes('*')) return 2
-  return path.includes(':') ? 1 : 0
+  return new RegExp(`^${body.replace(/\/\.\*$/, '(?:/.*)?')}/?$`)
 }
 
 function methodMatches(routeMethod: string, requestMethod: string) {
@@ -130,26 +124,23 @@ export function apiToken({ tokens, perMinute, now = () => performance.now() }: A
   const take = tokenBuckets(perMinute, now)
   const checked = new WeakSet<Request>()
   let readRoutes: (() => readonly AppRoute[]) | undefined
-  let known: { count: number; routes: KnownRoute[] } = { count: -1, routes: [] }
+  const described = new WeakMap<AppRoute, KnownRoute>()
 
-  function knownRoutes() {
-    if (!readRoutes) throw new Error('apiToken: call watch(app) after mounting the routes it should protect')
-    const routes = readRoutes()
-    if (known.count !== routes.length) {
-      known = {
-        count: routes.length,
-        routes: routes.map(({ method, path, hooks }) => ({
-          key: `${method} ${path}`,
-          method,
-          path,
-          pattern: routePattern(path),
-          rank: routeRank(path),
-          isProtected: declaresBearer(hooks)
-        }))
-      }
+  function describe(route: AppRoute) {
+    const cached = described.get(route)
+    if (cached) return cached
+    const fresh = {
+      key: `${route.method} ${route.path}`,
+      method: route.method,
+      path: route.path,
+      pattern: routePattern(route.path),
+      isProtected: declaresBearer(route.hooks)
     }
-    return known.routes
+    described.set(route, fresh)
+    return fresh
   }
+
+  const protectedRoutes = (routes: readonly AppRoute[]) => routes.map(describe).filter((route) => route.isProtected)
 
   function identify(header: string | null) {
     if (digests.length === 0) return 0
@@ -172,11 +163,12 @@ export function apiToken({ tokens, perMinute, now = () => performance.now() }: A
     return result.allowed ? undefined : tooManyRequests(result.retryAfterSeconds)
   }
 
-  function routeForRequest(request: Request) {
+  function protectedRouteFor(request: Request, routes: readonly AppRoute[]) {
     const { pathname } = new URL(request.url)
-    return knownRoutes()
-      .filter((route) => methodMatches(route.method, request.method) && route.pattern.test(pathname))
-      .sort((a, b) => a.rank - b.rank)[0]
+    const candidates = protectedRoutes(routes).filter(
+      (route) => methodMatches(route.method, request.method) && route.pattern.test(pathname)
+    )
+    return candidates.find((route) => route.method === request.method) ?? candidates[0]
   }
 
   const plugin = new Elysia({ name: 'api-token' })
@@ -184,15 +176,20 @@ export function apiToken({ tokens, perMinute, now = () => performance.now() }: A
     .error({ AccessDenied })
     .onError({ as: 'global' }, ({ code, error }) => (code === 'AccessDenied' ? error.response : undefined))
     .onRequest(({ request }) => {
-      const route = routeForRequest(request)
-      return route?.isProtected ? check(request, route) : undefined
+      if (!readRoutes) {
+        console.error('apiToken: call watch(app) after mounting the routes it should protect')
+        return new Response('Server misconfigured', { status: 500 })
+      }
+      const route = protectedRouteFor(request, readRoutes())
+      return route ? check(request, route) : undefined
     })
     .onTransform({ as: 'global' }, ({ request, route }) => {
-      if (checked.has(request)) return
-      const matched = knownRoutes().find(
+      if (checked.has(request) || !readRoutes) return
+      const candidates = protectedRoutes(readRoutes()).filter(
         (candidate) => candidate.path === route && methodMatches(candidate.method, request.method)
       )
-      if (!matched?.isProtected) return
+      const matched = candidates.find((candidate) => candidate.method === request.method) ?? candidates[0]
+      if (!matched) return
       const denied = check(request, matched)
       if (denied) throw new AccessDenied(denied)
     })
