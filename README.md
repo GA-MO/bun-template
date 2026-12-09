@@ -122,7 +122,7 @@ Checked 2026-12-10 against registry.npmjs.org.
 | @openrouter/ai-sdk-provider | 3.1.0 | 3.1.0 (2026-09-19) | 3.1.0 | up to date |
 | @types/autocannon | 7.12.7 | 7.12.7 (2025-05-08) | 7.12.7 | up to date |
 | @types/bun | 1.4.5 | 1.4.5 (2026-11-20) | 1.4.5 | up to date |
-| ai | 7.0.187 | 7.1.3 (2026-12-09) | 7.0.187 | newest allowed; 7.1.3 is under 7 days old |
+| ai | 7.0.187 | 7.1.4 (2026-12-09) | 7.0.187 | newest allowed; 7.1.4 is under 7 days old |
 | autocannon | 9.0.0 | 9.0.0 (2026-11-06) | 9.0.0 | up to date |
 | drizzle-kit | 0.31.11 | 0.31.11 (2026-09-21) | 0.31.11 | up to date |
 | drizzle-orm | 0.45.4 | 0.45.4 (2026-10-08) | 0.45.4 | up to date |
