@@ -1,18 +1,23 @@
-import { createDatabase } from '../src/db/client'
+import { createDatabase, type DatabaseOptions } from '../src/db/client'
 import { runMigrations } from '../src/db/migrate'
 import { startLocalPostgres } from './local-postgres'
 
 async function database() {
   const external = process.env['DATABASE_URL']
-  if (external) return { url: external, local: undefined, env: {} }
+  if (external) {
+    const options: DatabaseOptions = { url: external, poolMax: 1, prepare: true }
+    return { options, local: undefined, env: {} }
+  }
   const local = await startLocalPostgres(new URL('../.data/pglite', import.meta.url).pathname)
-  console.log(`Local Postgres (PGlite) at ${local.url}, data in .data/pglite`)
-  return { url: local.url, local, env: { DATABASE_URL: local.url, DATABASE_POOL_MAX: '1', DATABASE_PREPARE: 'false' } }
+  const { url, poolMax, prepare } = local.options
+  console.log(`Local Postgres (PGlite) at ${url}, data in .data/pglite`)
+  const env = { DATABASE_URL: url, DATABASE_POOL_MAX: String(poolMax), DATABASE_PREPARE: String(prepare) }
+  return { options: local.options, local, env }
 }
 
-const { url, local, env } = await database()
+const { options, local, env } = await database()
 
-const migrator = createDatabase({ url, poolMax: 1, prepare: !local })
+const migrator = createDatabase(options)
 await runMigrations(migrator.db)
 await migrator.close()
 

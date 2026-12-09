@@ -1,14 +1,20 @@
 import { createApp } from '../src/app'
 import { createDatabase } from '../src/db/client'
+import { startLocalPostgres } from './local-postgres'
 
 const specFile = new URL('../openapi.json', import.meta.url).pathname
 
 export async function buildSpec() {
-  const { db, close } = createDatabase({ url: 'postgres://unused@127.0.0.1:1/unused', poolMax: 1, prepare: false })
-  const app = createApp({ db, model: undefined, docs: true })
-  const response = await app.handle(new Request('http://localhost/openapi/json'))
-  await close()
-  return `${JSON.stringify(await response.json(), null, 2)}\n`
+  const postgres = await startLocalPostgres()
+  const { db, close } = createDatabase(postgres.options)
+  try {
+    const app = createApp({ db, model: undefined, docs: true })
+    const response = await app.handle(new Request('http://localhost/openapi/json'))
+    return `${JSON.stringify(await response.json(), null, 2)}\n`
+  } finally {
+    await close()
+    await postgres.stop()
+  }
 }
 
 if (import.meta.main) {

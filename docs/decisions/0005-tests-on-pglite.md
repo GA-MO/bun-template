@@ -25,7 +25,7 @@ Each test file starts its own instance. Startup measured at about 0.5 s (spike o
 | Difference | Effect here |
 |---|---|
 | One backend session. The socket server queues all clients into it. | The test and dev pools use one connection (`DATABASE_POOL_MAX=1`). Concurrency, locking and isolation bugs do not show up in tests. |
-| Prepared statements live in that one session, so names from one client clash with the next (`prepared statement "P0" already exists`, seen on 2026-12-10 when the dev migrator and the app connected one after the other). | `bun run dev` sets `DATABASE_PREPARE=false`. Tests use one client per instance and keep prepared statements on, as production does. |
+| Prepared statements live in that one session, so names from one client clash with the next (`prepared statement "P0" already exists`, seen on 2026-12-10 when the dev migrator and the app connected one after the other). | `startLocalPostgres()` returns the connection options for every local use (tests, `bun run dev`, `bun run openapi`): one connection, named prepared statements off. Production keeps them on (`DATABASE_PREPARE=true`), so the prepared-statement path is not covered by tests. |
 | `pglite@0.6.1` reports `PostgreSQL 19.0`. Production may run an older major. | SQL that only newer Postgres accepts (for example `uuidv7()`, Postgres 18 and later) passes tests and fails in production. Keep production on a recent major or check new SQL there. |
 | Runs inside the Bun process as WebAssembly. | Query timings in tests are not production timings. |
 | Extensions are separate packages. | `pglite-socket` pulls the PGlite extension packages in as peers (dev only). |

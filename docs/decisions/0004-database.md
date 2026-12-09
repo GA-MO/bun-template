@@ -20,7 +20,7 @@ Date: 2026-12-10. Status: accepted.
 |---|---|---|
 | `DATABASE_URL` | required | Must start with `postgres://` or `postgresql://`. |
 | `DATABASE_POOL_MAX` | 10 | Bun.SQL pool size. |
-| `DATABASE_PREPARE` | true | Named prepared statements. `bun run dev` turns them off for PGlite, see [0005](0005-tests-on-pglite.md). |
+| `DATABASE_PREPARE` | true | Named prepared statements. Local PGlite turns them off, see [0005](0005-tests-on-pglite.md). |
 
 ## Watch
 
