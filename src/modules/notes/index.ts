@@ -18,12 +18,14 @@ export const notesModule = (notes: NotesService) =>
       detail: { summary: 'Get one note' }
     })
     .post('', ({ body, status }) => notes.create(body).then((note) => status(201, note)), {
+      parse: 'json',
       body: NoteModel.create,
       response: { 201: 'Note', 422: 'Problem' },
       detail: { summary: 'Create a note' }
     })
     .patch('/:id', ({ params, body }) => notes.update(params.id, body), {
       params: NoteModel.params,
+      parse: 'json',
       body: NoteModel.update,
       response: { 200: 'Note', 404: 'Problem', 422: 'Problem' },
       detail: { summary: 'Change the title or body of a note' }

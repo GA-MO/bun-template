@@ -22,9 +22,17 @@ Every error response is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) pr
 
 - The kinds live in one table, `problemKinds` in `src/lib/errors.ts`: kind to status and title. A service throws `new AppError('not_found', 'readable detail')`; it never picks a status code.
 - `src/http/problem.ts` maps Elysia's own errors: validation to 422 with one entry per field, unparseable JSON to 400, unknown route to 404, anything unexpected to 500 with a generic detail. The 500 logs the error on the server and does not send it to the client.
-- `errors[]` uses `pointer` (a JSON Pointer as a URI fragment, as in the RFC's example) for body fields and `name` for query, path and header fields.
-- Input values are never echoed back. Elysia's default validation body includes `found`; this one does not.
+- `errors[]` uses `pointer` (a JSON Pointer as a URI fragment, as in the RFC's example, with `~` and `/` escaped) for body fields and `name` for query, path, header and cookie fields.
+- Submitted values are never echoed back. Elysia's default validation body includes `found`, and the AI SDK's message validation error starts with the whole submitted value; both are rebuilt here from the issue paths and messages only.
 - Field messages come from the zod schemas (`'Title cannot be empty'`), so they read as instructions.
+
+## Text fields
+
+Every text field is built with `text(label)` from `src/lib/text.ts`. It rejects the NUL character (`\u0000`) with a 422, because Postgres `text` columns cannot store it and the insert would otherwise fail as a 500.
+
+## JSON only
+
+`src/http/json-only.ts` answers any request that carries a body with a content type other than `application/json` with a 415 problem. Routes also set `parse: 'json'`, so `openapi.json` lists only `application/json` request bodies. Elysia accepts form and multipart bodies by default, and `text/plain`, form and multipart are the content types a browser sends cross-site without a CORS preflight. Refusing them keeps a later cookie-based login from being open to cross-site form posts.
 
 ## Body size
 

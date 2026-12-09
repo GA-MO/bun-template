@@ -1,9 +1,10 @@
-import { afterAll, describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, spyOn, test } from 'bun:test'
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
 import { createTestDatabase } from '../../../scripts/local-postgres'
 import { createApp } from '../../app'
+import { createDatabase } from '../../db/client'
 import { notes } from '../../db/schema'
 
 const database = await createTestDatabase()
@@ -116,10 +117,17 @@ describe('POST /chat', () => {
     })
     const response = await post(createApp({ db: database.db, model, docs: false }), userAsks('find nothing'))
     expect(response.status).toBe(200)
-    const types = events(await response.text()).map((part) =>
+    const parts = events(await response.text())
+    const types = parts.map((part) =>
       typeof part === 'object' && part !== null && 'type' in part ? part.type : undefined
     )
     expect(types).toContain('tool-input-error')
+    expect(parts).toContainEqual(
+      expect.objectContaining({
+        type: 'tool-input-error',
+        errorText: 'The assistant called searchNotes with input outside its schema.'
+      })
+    )
     expect(types).not.toContain('tool-output-available')
   })
 
@@ -151,7 +159,20 @@ describe('POST /chat', () => {
         }))
       }
     ],
-    ['an unknown top-level field', { ...userAsks('hi'), model: 'gpt-5' }]
+    ['an unknown top-level field', { ...userAsks('hi'), model: 'gpt-5' }],
+    [
+      'a file part with a URL the server would fetch',
+      {
+        messages: [
+          {
+            id: 'm1',
+            role: 'user',
+            parts: [{ type: 'file', mediaType: 'text/plain', url: 'http://169.254.169.254.nip.io/latest/meta-data' }]
+          }
+        ]
+      }
+    ],
+    ['a source-url part', { messages: [{ id: 'm1', role: 'user', parts: [{ type: 'source-url', url: 'http://x' }] }] }]
   ]
   test.each(badBodies)('rejects %s with a 422 before calling the model', async (_, body) => {
     const model = scriptedModel()
@@ -166,7 +187,42 @@ describe('POST /chat', () => {
       messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text' }] }]
     })
     expect(response.status).toBe(422)
-    expect(await response.json()).toMatchObject({ detail: expect.stringContaining('not valid AI SDK UI messages') })
+    const problem = await response.json()
+    expect(problem).toMatchObject({
+      detail: expect.stringContaining('not valid AI SDK UI messages'),
+      errors: [expect.objectContaining({ in: 'body', pointer: expect.stringMatching(/^#\/messages\/0/) })]
+    })
     expect(model.doStreamCalls).toHaveLength(0)
+  })
+
+  test('does not echo the submitted messages in a 422', async () => {
+    const secret = 'do-not-echo-'.repeat(400)
+    const response = await post(createApp({ db: database.db, model: scriptedModel(), docs: false }), {
+      messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: secret }, { type: 'text' }] }]
+    })
+    expect(response.status).toBe(422)
+    const body = await response.text()
+    expect(body).not.toContain('do-not-echo')
+    expect(body.length).toBeLessThan(1000)
+  })
+
+  test('sends a generic tool error to the client and logs the real one', async () => {
+    const broken = createDatabase({ url: 'postgres://nobody@127.0.0.1:1/none', poolMax: 1, prepare: false })
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const response = await post(
+        createApp({ db: broken.db, model: scriptedModel(), docs: false }),
+        userAsks('What do I need to buy?')
+      )
+      const parts = events(await response.text())
+      expect(parts).toContainEqual(
+        expect.objectContaining({ type: 'tool-output-error', errorText: 'The assistant hit an error. Try again.' })
+      )
+      expect(JSON.stringify(parts)).not.toContain('127.0.0.1')
+      expect(logged).toHaveBeenCalled()
+    } finally {
+      logged.mockRestore()
+      await broken.close()
+    }
   })
 })

@@ -13,7 +13,7 @@ export type ProblemKind = keyof typeof problemKinds
 
 export type FieldError =
   | { in: 'body'; pointer: string; detail: string }
-  | { in: 'query' | 'params' | 'headers'; name: string; detail: string }
+  | { in: 'query' | 'params' | 'headers' | 'cookie'; name: string; detail: string }
 
 export class AppError extends Error {
   readonly kind: ProblemKind

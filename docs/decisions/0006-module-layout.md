@@ -12,7 +12,7 @@ Each feature is a folder under `src/modules/`, following the [Elysia best practi
 | `service.ts` | Business logic and database access. | no |
 | `model.ts` | zod schemas and the types inferred from them. | no |
 
-`biome.json` enforces the right-hand column with `noRestrictedImports` on `src/modules/*/service.ts` and `src/modules/*/model.ts`. Importing `elysia`, any `@elysia/*` package, or `src/http/*` fails `bun run lint` with a message that says where the code belongs. `test/lint-rules.test.ts` runs Biome on probe files to prove the rule fails and passes when it should.
+`biome.json` enforces the right-hand column with `noRestrictedImports` on `src/modules/*/service.ts` and `src/modules/*/model.ts`. Importing `elysia`, an `elysia/*` subpath, any `@elysia/*` package, or `src/http/*` fails `bun run lint` with a message that says where the code belongs. `test/lint-rules.test.ts` runs Biome on probe files to prove the rule fails and passes when it should.
 
 ## Differences from the Elysia guide
 

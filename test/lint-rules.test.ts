@@ -31,6 +31,14 @@ describe('layer rule', () => {
     expect(output).toContain("Move routing, status codes and Context into the module's index.ts")
   })
 
+  test('service.ts importing an elysia subpath fails', async () => {
+    const { failed } = await lint(
+      'src/modules/probe/service.ts',
+      "import { t } from 'elysia/type-system'\nexport const probe = t\n"
+    )
+    expect(failed).toBe(true)
+  })
+
   test('model.ts importing @elysia/openapi fails', async () => {
     const { failed } = await lint(
       'src/modules/probe/model.ts',

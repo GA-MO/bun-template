@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { z } from 'zod'
 
 const day = 24 * 60 * 60 * 1000
 const root = new URL('..', import.meta.url)
@@ -6,12 +7,14 @@ const readmePath = new URL('README.md', root)
 const begin = '<!-- versions:begin -->'
 const end = '<!-- versions:end -->'
 
-type Registry = { 'dist-tags': Record<string, string>; time: Record<string, string> }
+const Registry = z.object({ 'dist-tags': z.record(z.string(), z.string()), time: z.record(z.string(), z.string()) })
+const Manifest = z.object({ version: z.string() })
+const Project = z.object({
+  dependencies: z.record(z.string(), z.string()).default({}),
+  devDependencies: z.record(z.string(), z.string()).default({})
+})
+type Registry = z.infer<typeof Registry>
 type Row = { name: string; installed: string; latest: string; latestDate: string; allowed: string; status: string }
-
-function isRegistry(value: unknown): value is Registry {
-  return typeof value === 'object' && value !== null && 'dist-tags' in value && 'time' in value
-}
 
 async function minimumAgeDays() {
   const config = await readFile(new URL('bunfig.toml', root), 'utf8')
@@ -22,14 +25,14 @@ async function minimumAgeDays() {
 async function registry(name: string): Promise<Registry> {
   const response = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2F')}`)
   if (!response.ok) throw new Error(`npm registry answered ${response.status} for ${name}`)
-  const body: unknown = await response.json()
-  if (!isRegistry(body)) throw new Error(`npm registry sent an unexpected document for ${name}`)
-  return body
+  const parsed = Registry.safeParse(await response.json())
+  if (!parsed.success) throw new Error(`npm registry sent an unexpected document for ${name}`)
+  return parsed.data
 }
 
 async function installedVersion(name: string) {
-  const manifest: unknown = await Bun.file(new URL(`node_modules/${name}/package.json`, root)).json()
-  return typeof manifest === 'object' && manifest !== null && 'version' in manifest ? String(manifest.version) : '-'
+  const manifest = Manifest.safeParse(await Bun.file(new URL(`node_modules/${name}/package.json`, root)).json())
+  return manifest.success ? manifest.data.version : 'not installed'
 }
 
 function stable(version: string) {
@@ -80,8 +83,8 @@ function table(rows: Row[], checked: string) {
 
 const now = Date.now()
 const ageDays = await minimumAgeDays()
-const manifest = await Bun.file(new URL('package.json', root)).json()
-const dependencies: Record<string, string> = { ...manifest.dependencies, ...manifest.devDependencies }
+const project = Project.parse(await Bun.file(new URL('package.json', root)).json())
+const dependencies = { ...project.dependencies, ...project.devDependencies }
 const rows = await Promise.all([
   row('bun', Bun.version, ageDays, now),
   ...Object.keys(dependencies)

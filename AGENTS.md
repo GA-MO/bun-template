@@ -15,6 +15,7 @@ Bun + Elysia API template. Postgres through Drizzle, zod for every schema, OpenA
 | `src/modules/notes/` | Example CRUD module. |
 | `src/modules/chat/` | Example AI module: streaming chat with one tool. |
 | `src/http/problem.ts` | Turns every error into an RFC 9457 problem response. |
+| `src/http/body-limit.ts`, `json-only.ts` | 413 for bodies over 1 MB, 415 for bodies that are not JSON. |
 | `src/lib/errors.ts` | `AppError` and the table of problem kinds. Services throw these. |
 | `src/lib/pagination.ts` | Shared page query and page response. |
 | `src/db/schema.ts` | Drizzle tables. `drizzle/` holds the generated SQL migrations. |
@@ -27,8 +28,9 @@ Bun + Elysia API template. Postgres through Drizzle, zod for every schema, OpenA
 ## Rules
 
 - No comments in code. If code needs a comment, rename or extract until it does not. A decision goes in `docs/decisions/`. Tool directives (`biome-ignore`, `@ts-expect-error`) are not comments.
-- No `any`, no `as` except `as const`. Parse unknown data with zod. Lint enforces both.
-- `service.ts` and `model.ts` never import `elysia`, `@elysia/*` or `src/http/`. Lint enforces it.
+- No `any`, no `as` except `as const`. Parse unknown data with zod. Lint catches explicit `any` and every `as`; it cannot see the implicit `any` that `JSON.parse` and `response.json()` return, so parse those with zod.
+- `service.ts` and `model.ts` never import `elysia`, `elysia/*`, `@elysia/*` or `src/http/`. Lint enforces it.
+- Build text fields with `text(label)` from `src/lib/text.ts`; Postgres rejects the NUL character it filters out.
 - Services throw `AppError(kind, detail)`; they never choose a status code. Write `detail` as a sentence the API caller can act on.
 - No database mocks. Tests use `createTestDatabase()` from `scripts/local-postgres.ts`, which is real Postgres (PGlite) over the wire.
 - Tests never call a paid AI API. Use `MockLanguageModelV4` from `ai/test`.

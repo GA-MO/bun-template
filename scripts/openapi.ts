@@ -1,8 +1,9 @@
+import { join } from 'node:path'
 import { createApp } from '../src/app'
 import { createDatabase } from '../src/db/client'
 import { startLocalPostgres } from './local-postgres'
 
-const specFile = new URL('../openapi.json', import.meta.url).pathname
+const specFile = join(import.meta.dir, '../openapi.json')
 
 export async function buildSpec() {
   const postgres = await startLocalPostgres()

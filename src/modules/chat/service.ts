@@ -1,7 +1,38 @@
-import { convertToModelMessages, isStepCount, type LanguageModel, safeValidateUIMessages, streamText, tool } from 'ai'
-import { AppError } from '../../lib/errors'
+import {
+  convertToModelMessages,
+  InvalidToolInputError,
+  isStepCount,
+  type LanguageModel,
+  safeValidateUIMessages,
+  streamText,
+  tool
+} from 'ai'
+import { z } from 'zod'
+import { AppError, type FieldError } from '../../lib/errors'
 import type { NotesService } from '../notes/service'
 import { ChatModel } from './model'
+
+const Issues = z.object({
+  issues: z.array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }))
+})
+
+function messageErrors(cause: unknown): FieldError[] {
+  const parsed = Issues.safeParse(cause)
+  if (!parsed.success) return []
+  return parsed.data.issues.slice(0, 20).map(({ path, message }) => ({
+    in: 'body',
+    pointer: ['#', 'messages', ...path].join('/'),
+    detail: message
+  }))
+}
+
+function streamErrorText(error: unknown) {
+  if (error instanceof AppError) return error.message
+  if (InvalidToolInputError.isInstance(error))
+    return `The assistant called ${error.toolName} with input outside its schema.`
+  console.error(error)
+  return 'The assistant hit an error. Try again.'
+}
 
 const instructions =
   'You help the user find and summarise their notes. Call searchNotes before answering questions about notes. Answer in the language the user writes.'
@@ -35,7 +66,13 @@ export function createChatService({ model, notes }: { model: LanguageModel | und
       }
       const validated = await safeValidateUIMessages({ messages, tools })
       if (!validated.success) {
-        throw new AppError('validation', `messages are not valid AI SDK UI messages. ${validated.error.message}`)
+        const errors = messageErrors(validated.error.cause)
+        const first = errors[0]?.detail
+        throw new AppError(
+          'validation',
+          `messages are not valid AI SDK UI messages.${first ? ` First: ${first}` : ''}`,
+          errors
+        )
       }
       const result = streamText({
         model,
@@ -45,7 +82,7 @@ export function createChatService({ model, notes }: { model: LanguageModel | und
         stopWhen: isStepCount(5),
         abortSignal
       })
-      return result.toUIMessageStreamResponse()
+      return result.toUIMessageStreamResponse({ onError: streamErrorText })
     }
   }
 }

@@ -3,6 +3,7 @@ import type { LanguageModel } from 'ai'
 import { Elysia } from 'elysia'
 import type { Database } from './db/client'
 import { bodyLimit } from './http/body-limit'
+import { jsonOnly } from './http/json-only'
 import { problemDetails } from './http/problem'
 import { chatModule } from './modules/chat'
 import { createChatService } from './modules/chat/service'
@@ -21,6 +22,7 @@ export function createApp({ db, model, docs }: AppOptions) {
 
   return new Elysia()
     .use(bodyLimit)
+    .use(jsonOnly)
     .use(problemDetails)
     .use(
       openapi({

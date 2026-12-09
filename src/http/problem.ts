@@ -13,7 +13,7 @@ export const Problem = z
       .array(
         z.discriminatedUnion('in', [
           z.object({ in: z.literal('body'), pointer: z.string(), detail: z.string() }),
-          z.object({ in: z.enum(['query', 'params', 'headers']), name: z.string(), detail: z.string() })
+          z.object({ in: z.enum(['query', 'params', 'headers', 'cookie']), name: z.string(), detail: z.string() })
         ])
       )
       .optional()
@@ -26,7 +26,8 @@ const requestPartNames = {
   body: 'request body',
   query: 'query string',
   params: 'URL',
-  headers: 'request headers'
+  headers: 'request headers',
+  cookie: 'cookies'
 } as const
 type RequestPart = keyof typeof requestPartNames
 
@@ -34,9 +35,13 @@ function isRequestPart(value: string): value is RequestPart {
   return Object.hasOwn(requestPartNames, value)
 }
 
+function escapePointer(segment: string) {
+  return segment.replaceAll('~', '~0').replaceAll('/', '~1')
+}
+
 function fieldError(part: RequestPart, path: string, detail: string): FieldError {
   const segments = path === 'root' ? [] : path.split('.').filter(Boolean)
-  if (part === 'body') return { in: 'body', pointer: ['#', ...segments].join('/'), detail }
+  if (part === 'body') return { in: 'body', pointer: ['#', ...segments.map(escapePointer)].join('/'), detail }
   return { in: part, name: segments[0] ?? '', detail }
 }
 

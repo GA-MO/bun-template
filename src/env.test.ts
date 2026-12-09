@@ -1,13 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { parseEnv } from './env'
 
-const base = { DATABASE_URL: 'postgres://app@localhost:5432/app' }
+const base = { NODE_ENV: 'development', DATABASE_URL: 'postgres://app@localhost:5432/app' } as const
 
 describe('parseEnv', () => {
   test('fills defaults', () => {
     expect(parseEnv(base)).toEqual({
       ...base,
-      NODE_ENV: 'development',
       PORT: 3000,
       DATABASE_POOL_MAX: 10,
       DATABASE_PREPARE: true,
@@ -22,9 +21,10 @@ describe('parseEnv', () => {
   })
 
   const invalid: [string, Record<string, string>, string][] = [
-    ['no DATABASE_URL', {}, 'DATABASE_URL'],
-    ['a MySQL URL', { DATABASE_URL: 'mysql://app@localhost/app' }, 'DATABASE_URL'],
-    ['a URL that is not a URL', { DATABASE_URL: 'localhost:5432' }, 'DATABASE_URL'],
+    ['no DATABASE_URL', { NODE_ENV: 'development' }, 'DATABASE_URL'],
+    ['no NODE_ENV, so docs never turn on by accident', { DATABASE_URL: base.DATABASE_URL }, 'NODE_ENV'],
+    ['a MySQL URL', { ...base, DATABASE_URL: 'mysql://app@localhost/app' }, 'DATABASE_URL'],
+    ['a URL that is not a URL', { ...base, DATABASE_URL: 'localhost:5432' }, 'DATABASE_URL'],
     ['PORT 0', { ...base, PORT: '0' }, 'PORT'],
     ['PORT 70000', { ...base, PORT: '70000' }, 'PORT'],
     ['PORT abc', { ...base, PORT: 'abc' }, 'PORT'],

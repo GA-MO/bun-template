@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const Mode = z.enum(['development', 'test', 'production'])
+const Mode = z.enum(['development', 'test', 'production'], 'Set NODE_ENV to development, test or production')
 
 const Ai = z.discriminatedUnion('AI_PROVIDER', [
   z.object({ AI_PROVIDER: z.literal('none') }),
@@ -13,7 +13,7 @@ const Ai = z.discriminatedUnion('AI_PROVIDER', [
 ])
 
 const Base = z.object({
-  NODE_ENV: Mode.default('development'),
+  NODE_ENV: Mode,
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),

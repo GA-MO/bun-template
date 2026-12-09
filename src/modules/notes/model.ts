@@ -1,18 +1,15 @@
 import { z } from 'zod'
 import { Page, PageQuery } from '../../lib/pagination'
+import { text } from '../../lib/text'
 
-const title = z
-  .string({ error: 'Title must be text' })
-  .trim()
-  .min(1, 'Title cannot be empty')
-  .max(200, 'Title must be 200 characters or fewer')
+const title = text('Title').trim().min(1, 'Title cannot be empty').max(200, 'Title must be 200 characters or fewer')
 
-const body = z.string({ error: 'Body must be text' }).max(10_000, 'Body must be 10,000 characters or fewer')
+const body = text('Body').max(10_000, 'Body must be 10,000 characters or fewer')
 
 export const NoteModel = {
   params: z.object({ id: z.uuid('Note id must be a UUID') }),
   listQuery: PageQuery.extend({
-    q: z.string().trim().max(100, 'Search text must be 100 characters or fewer').optional()
+    q: text('Search text').trim().max(100, 'Search text must be 100 characters or fewer').optional()
   }),
   create: z.strictObject({ title, body: body.default('') }),
   update: z

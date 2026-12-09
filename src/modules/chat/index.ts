@@ -7,6 +7,7 @@ export const chatModule = (chat: ChatService) =>
   new Elysia({ prefix: '/chat', tags: ['Chat'] })
     .use(problemDetails)
     .post('', ({ body, request }) => chat.stream(body.messages, request.signal), {
+      parse: 'json',
       body: ChatModel.body,
       detail: {
         summary: 'Chat with an assistant that can search notes',

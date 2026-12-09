@@ -94,7 +94,6 @@
         ],
         "summary": "Create a note",
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -117,52 +116,9 @@
                 ],
                 "additionalProperties": false
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "body": {
-                    "default": "",
-                    "type": "string",
-                    "maxLength": 10000
-                  }
-                },
-                "required": [
-                  "title"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "body": {
-                    "default": "",
-                    "type": "string",
-                    "maxLength": 10000
-                  }
-                },
-                "required": [
-                  "title"
-                ],
-                "additionalProperties": false
-              }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "201": {
@@ -259,7 +215,6 @@
           }
         ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -278,44 +233,9 @@
                 },
                 "additionalProperties": false
               }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "body": {
-                    "type": "string",
-                    "maxLength": 10000
-                  }
-                },
-                "additionalProperties": false
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "body": {
-                    "type": "string",
-                    "maxLength": 10000
-                  }
-                },
-                "additionalProperties": false
-              }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -436,7 +356,6 @@
           }
         },
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -470,121 +389,20 @@
                             "type": "object",
                             "properties": {
                               "type": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "type"
-                            ],
-                            "additionalProperties": {}
-                          }
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "role",
-                        "parts"
-                      ],
-                      "additionalProperties": {}
-                    }
-                  }
-                },
-                "required": [
-                  "messages"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "messages": {
-                    "minItems": 1,
-                    "maxItems": 100,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 100
-                        },
-                        "role": {
-                          "type": "string",
-                          "enum": [
-                            "user",
-                            "assistant"
-                          ]
-                        },
-                        "parts": {
-                          "minItems": 1,
-                          "maxItems": 50,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "type": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "type"
-                            ],
-                            "additionalProperties": {}
-                          }
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "role",
-                        "parts"
-                      ],
-                      "additionalProperties": {}
-                    }
-                  }
-                },
-                "required": [
-                  "messages"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "messages": {
-                    "minItems": 1,
-                    "maxItems": 100,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 100
-                        },
-                        "role": {
-                          "type": "string",
-                          "enum": [
-                            "user",
-                            "assistant"
-                          ]
-                        },
-                        "parts": {
-                          "minItems": 1,
-                          "maxItems": 50,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "type": {
-                                "type": "string"
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "text",
+                                      "reasoning",
+                                      "step-start"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^tool-[\\s\\S]{0,}$"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -609,7 +427,8 @@
                 "additionalProperties": false
               }
             }
-          }
+          },
+          "required": true
         },
         "operationId": "postChat"
       }
@@ -670,7 +489,8 @@
                       "enum": [
                         "query",
                         "params",
-                        "headers"
+                        "headers",
+                        "cookie"
                       ]
                     },
                     "name": {

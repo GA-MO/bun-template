@@ -47,13 +47,14 @@ It ships two example modules:
      -d '{"messages":[{"id":"1","role":"user","parts":[{"type":"text","text":"First"}]}]}'
    ```
 
-6. Build your first module with `.claude/skills/add-module/SKILL.md`. Keep `notes` and `chat` as references until your own modules cover the same ground, then delete them. When you delete `notes`, also delete its table from `src/db/schema.ts` and replace the files in `drizzle/` with a fresh `bun run db:generate -- --name init`.
+6. Before deploying `/chat` with a real model, add authentication and a rate limit. As shipped it is open, and every request spends tokens on your OpenRouter key ([ADR 0010](docs/decisions/0010-ai.md)).
+7. Build your first module with `.claude/skills/add-module/SKILL.md`. Keep `notes` and `chat` as references until your own modules cover the same ground, then delete them. When you delete `notes`, also delete its table from `src/db/schema.ts` and replace the files in `drizzle/` with a fresh `bun run db:generate -- --name init`.
 
 ## Environment
 
 | Variable | Default | Notes |
 |---|---|---|
-| `NODE_ENV` | `development` | `production` turns the OpenAPI docs off and refuses `AI_PROVIDER=mock`. |
+| `NODE_ENV` | required | `development`, `test` or `production`. `bun run dev` sets `development`. `production` turns the OpenAPI docs off and refuses `AI_PROVIDER=mock`. There is no default, so a deploy that forgets it fails at startup instead of serving docs. |
 | `PORT` | `3000` | |
 | `DATABASE_URL` | none | Required by `bun run start` and `bun run db:migrate`. `bun run dev` starts PGlite when it is missing. |
 | `DATABASE_POOL_MAX` | `10` | |
@@ -69,7 +70,7 @@ It ships two example modules:
 | Script | Does |
 |---|---|
 | `bun run dev` | Applies migrations, then runs `src/index.ts` with watch. |
-| `bun run start` | Runs `src/index.ts`. |
+| `bun run start` | Runs `src/index.ts`. Needs `NODE_ENV` and `DATABASE_URL`. |
 | `bun run build` | Bundles to `dist/index.js` for `bun dist/index.js`. |
 | `bun run typecheck` | `tsc` with the strict config. |
 | `bun run lint` | Biome lint and format check. |
@@ -81,7 +82,7 @@ It ships two example modules:
 | `bun run check` | typecheck, lint, test, audit and `openapi:check`. |
 | `bun run check:latest` | Compares every dependency with npm. Add `-- --write` to refresh the table below. |
 | `bun run db:generate` | Writes a migration from `src/db/schema.ts`. |
-| `bun run db:migrate` | Applies migrations to `DATABASE_URL`. |
+| `bun run db:migrate` | Applies migrations to `DATABASE_URL`. Needs `NODE_ENV` too. |
 | `bun run bench:validation` | Elysia `t` vs zod on the same endpoint over HTTP. |
 | `bun run bench:validators` | The two validators alone. |
 

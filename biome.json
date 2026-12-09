@@ -46,7 +46,7 @@
                 },
                 "patterns": [
                   {
-                    "group": ["@elysia/*", "**/http/*"],
+                    "group": ["elysia/*", "@elysia/*", "**/http/*"],
                     "message": "service.ts and model.ts must not depend on the HTTP layer. Move this into the module's index.ts."
                   }
                 ]

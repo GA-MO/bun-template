@@ -130,6 +130,20 @@ describe('notes errors are RFC 9457 problems', () => {
     })
   })
 
+  test.each([
+    ['form data', 'application/x-www-form-urlencoded', 'title=x'],
+    ['plain text', 'text/plain', '{"title":"x"}'],
+    ['no content type', '', '{"title":"x"}']
+  ])('a %s body is a 415 problem', async (_, type, body) => {
+    const headers: Record<string, string> = {
+      'content-length': String(body.length),
+      ...(type && { 'content-type': type })
+    }
+    const response = await app.handle(new Request('http://localhost/notes', { method: 'POST', headers, body }))
+    expect(response.status).toBe(415)
+    expect(await response.json()).toMatchObject({ type: 'urn:problem:unsupported_media_type' })
+  })
+
   test('a route that does not exist is a 404 problem', async () => {
     const { status, json } = await call('GET', '/nope')
     expect(status).toBe(404)
@@ -143,6 +157,8 @@ describe('notes errors are RFC 9457 problems', () => {
     ['title over 200 chars', { title: 'x'.repeat(201) }, '#/title'],
     ['body over 10,000 chars', { title: 'ok', body: 'x'.repeat(10_001) }, '#/body'],
     ['misspelled field', { title: 'ok', titel: 'typo' }, '#'],
+    ['a NUL character in the title', { title: 'a\u0000b' }, '#/title'],
+    ['a NUL character in the body', { title: 'ok', body: 'a\u0000b' }, '#/body'],
     ['an array instead of an object', [{ title: 'ok' }], '#']
   ]
   test.each(badBodies)('create rejects %s', async (_, body, pointer) => {
@@ -172,7 +188,8 @@ describe('notes errors are RFC 9457 problems', () => {
     ['page=99999999999', 'page'],
     ['pageSize=0', 'pageSize'],
     ['pageSize=101', 'pageSize'],
-    [`q=${'x'.repeat(101)}`, 'q']
+    [`q=${'x'.repeat(101)}`, 'q'],
+    ['q=%00', 'q']
   ]
   test.each(badQueries)('list rejects ?%s', async (query, name) => {
     const { status, json } = await call('GET', `/notes?${query}`)
