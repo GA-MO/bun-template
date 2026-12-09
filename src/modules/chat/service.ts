@@ -5,10 +5,11 @@ import {
   type LanguageModel,
   safeValidateUIMessages,
   streamText,
+  TypeValidationError,
   tool
 } from 'ai'
 import { z } from 'zod'
-import { AppError, type FieldError } from '../../lib/errors'
+import { AppError, bodyPointer, type FieldError } from '../../lib/errors'
 import type { NotesService } from '../notes/service'
 import { ChatModel } from './model'
 
@@ -16,12 +17,15 @@ const Issues = z.object({
   issues: z.array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }))
 })
 
-function messageErrors(cause: unknown): FieldError[] {
-  const parsed = Issues.safeParse(cause)
+function messageErrors(error: unknown): FieldError[] {
+  if (!TypeValidationError.isInstance(error)) return []
+  const prefix = error.context?.field?.match(/[^.[\]]+/g) ?? ['messages']
+  if (typeof error.cause === 'string') return [{ in: 'body', pointer: bodyPointer(prefix), detail: error.cause }]
+  const parsed = Issues.safeParse(error.cause)
   if (!parsed.success) return []
   return parsed.data.issues.slice(0, 20).map(({ path, message }) => ({
     in: 'body',
-    pointer: ['#', 'messages', ...path].join('/'),
+    pointer: bodyPointer([...prefix, ...path]),
     detail: message
   }))
 }
@@ -66,7 +70,7 @@ export function createChatService({ model, notes }: { model: LanguageModel | und
       }
       const validated = await safeValidateUIMessages({ messages, tools })
       if (!validated.success) {
-        const errors = messageErrors(validated.error.cause)
+        const errors = messageErrors(validated.error)
         const first = errors[0]?.detail
         throw new AppError(
           'validation',

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, spyOn, test } from 'bun:test'
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import { simulateReadableStream } from 'ai'
 import { MockLanguageModelV4 } from 'ai/test'
+import { z } from 'zod'
 import { createTestDatabase } from '../../../scripts/local-postgres'
 import { createApp } from '../../app'
 import { createDatabase } from '../../db/client'
@@ -172,7 +173,11 @@ describe('POST /chat', () => {
         ]
       }
     ],
-    ['a source-url part', { messages: [{ id: 'm1', role: 'user', parts: [{ type: 'source-url', url: 'http://x' }] }] }]
+    ['a source-url part', { messages: [{ id: 'm1', role: 'user', parts: [{ type: 'source-url', url: 'http://x' }] }] }],
+    [
+      'a tool part with a 65-character name',
+      { messages: [{ id: 'm1', role: 'user', parts: [{ type: `tool-${'x'.repeat(65)}`, state: 'input-available' }] }] }
+    ]
   ]
   test.each(badBodies)('rejects %s with a 422 before calling the model', async (_, body) => {
     const model = scriptedModel()
@@ -193,6 +198,68 @@ describe('POST /chat', () => {
       errors: [expect.objectContaining({ in: 'body', pointer: expect.stringMatching(/^#\/messages\/0/) })]
     })
     expect(model.doStreamCalls).toHaveLength(0)
+  })
+
+  test('points a 422 for bad tool input at the part input inside messages', async () => {
+    const response = await post(createApp({ db: database.db, model: scriptedModel(), docs: false }), {
+      messages: [
+        { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+        {
+          id: 'm2',
+          role: 'assistant',
+          parts: [{ type: 'tool-searchNotes', toolCallId: 'c1', state: 'input-available', input: { query: 5 } }]
+        }
+      ]
+    })
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({
+      errors: [{ in: 'body', pointer: '#/messages/1/parts/0/input/query', detail: 'query must be text' }]
+    })
+  })
+
+  test('names an unknown tool in a 422', async () => {
+    const response = await post(createApp({ db: database.db, model: scriptedModel(), docs: false }), {
+      messages: [
+        {
+          id: 'm1',
+          role: 'assistant',
+          parts: [{ type: 'tool-deleteAll', toolCallId: 'c1', state: 'input-available', input: {} }]
+        }
+      ]
+    })
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({
+      detail: expect.stringContaining('deleteAll'),
+      errors: [{ in: 'body', pointer: '#/messages/0/parts/0/input' }]
+    })
+  })
+
+  test('accepts a file the model streamed when the client sends it back next turn', async () => {
+    const drawing: LanguageModelV4StreamPart[] = [
+      { type: 'file', mediaType: 'image/png', data: { type: 'data', data: 'iVBORw0KGgo=' } },
+      { type: 'finish', usage, finishReason: { unified: 'stop', raw: 'stop' } }
+    ]
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({ stream: simulateReadableStream({ chunks: drawing }) })
+    })
+    const app = createApp({ db: database.db, model, docs: false })
+    const first = events(await (await post(app, userAsks('draw a cat'))).text())
+    const FilePart = z.object({ type: z.literal('file'), mediaType: z.string(), url: z.string() })
+    const file = first.flatMap((part) => {
+      const parsed = FilePart.safeParse(part)
+      return parsed.success ? [parsed.data] : []
+    })[0]
+    expect(file?.url).toStartWith('data:image/png')
+    const next = await post(app, {
+      messages: [
+        ...userAsks('draw a cat').messages,
+        { id: 'm2', role: 'assistant', parts: [{ type: 'step-start' }, file] },
+        { id: 'm3', role: 'user', parts: [{ type: 'text', text: 'again' }] }
+      ]
+    })
+    expect(next.status).toBe(200)
+    await next.text()
+    expect(model.doStreamCalls).toHaveLength(2)
   })
 
   test('does not echo the submitted messages in a 422', async () => {

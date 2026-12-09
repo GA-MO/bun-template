@@ -1,6 +1,6 @@
 import { Elysia, type ValidationError } from 'elysia'
 import { z } from 'zod'
-import { AppError, type FieldError, type ProblemKind, problemKinds } from '../lib/errors'
+import { AppError, bodyPointer, type FieldError, type ProblemKind, problemKinds } from '../lib/errors'
 
 export const Problem = z
   .object({
@@ -35,13 +35,9 @@ function isRequestPart(value: string): value is RequestPart {
   return Object.hasOwn(requestPartNames, value)
 }
 
-function escapePointer(segment: string) {
-  return segment.replaceAll('~', '~0').replaceAll('/', '~1')
-}
-
 function fieldError(part: RequestPart, path: string, detail: string): FieldError {
   const segments = path === 'root' ? [] : path.split('.').filter(Boolean)
-  if (part === 'body') return { in: 'body', pointer: ['#', ...segments.map(escapePointer)].join('/'), detail }
+  if (part === 'body') return { in: 'body', pointer: bodyPointer(segments), detail }
   return { in: part, name: segments[0] ?? '', detail }
 }
 

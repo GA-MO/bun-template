@@ -21,6 +21,7 @@ Copy the shape of `src/modules/notes/`. Replace `<feature>` with a plural noun s
 4. Routes, `src/modules/<feature>/index.ts`.
    - `export const <feature>Module = (service: <Feature>Service) => new Elysia({ prefix: '/<feature>', tags: ['<Feature>'] })`.
    - `.use(problemDetails)` and `.model({ ... })` for response shapes, then reference them by name in `response`.
+   - Routes with a body set `parse: 'json'`. The server refuses other content types with a 415, and without it `openapi.json` would also list form and multipart bodies. `test/openapi.test.ts` fails when a route forgets.
    - Routes without a JSON body (204, streams) use `detail.responses` with `problemRef(...)` instead of `response`.
 5. Wire it in `src/app.ts`: build the service from `db`, then `.use(<feature>Module(service))`.
 6. Tests, `src/modules/<feature>/<feature>.test.ts`. Start from `notes.test.ts`:

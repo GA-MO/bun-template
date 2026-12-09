@@ -15,6 +15,10 @@ export type FieldError =
   | { in: 'body'; pointer: string; detail: string }
   | { in: 'query' | 'params' | 'headers' | 'cookie'; name: string; detail: string }
 
+export function bodyPointer(segments: readonly (string | number)[]) {
+  return ['#', ...segments.map((segment) => String(segment).replaceAll('~', '~0').replaceAll('/', '~1'))].join('/')
+}
+
 export class AppError extends Error {
   readonly kind: ProblemKind
   readonly errors: readonly FieldError[]

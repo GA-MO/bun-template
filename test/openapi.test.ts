@@ -32,13 +32,13 @@ describe('OpenAPI spec', () => {
     expect(spec.components.schemas['Problem']?.required).toEqual(['type', 'title', 'status', 'detail', 'instance'])
   })
 
-  test('accepts only JSON request bodies', () => {
-    for (const [path, method] of [
-      ['/notes', 'post'],
-      ['/notes/{id}', 'patch'],
-      ['/chat', 'post']
-    ] as const) {
-      expect(Object.keys(spec.paths[path]?.[method]?.requestBody?.content ?? {})).toEqual(['application/json'])
-    }
+  test('lists only JSON request bodies, matching the 415 for anything else', () => {
+    const bodies = Object.entries(spec.paths).flatMap(([path, operations]) =>
+      Object.entries(operations).flatMap(([method, { requestBody }]) =>
+        requestBody ? [[`${method} ${path}`, Object.keys(requestBody.content)]] : []
+      )
+    )
+    expect(bodies.length).toBeGreaterThan(0)
+    for (const [operation, types] of bodies) expect([operation, types]).toEqual([operation, ['application/json']])
   })
 })
