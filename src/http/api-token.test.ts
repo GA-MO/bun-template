@@ -267,6 +267,28 @@ describe('rate limit', () => {
     expect(ran).toEqual([])
   })
 
+  test('still checks a protected route that the path patterns miss, and charges it once', async () => {
+    const guard = apiToken({ tokens: [tokenA], perMinute: 1, now: () => 0 })
+    const ran: string[] = []
+    const app = new Elysia().use(guard.plugin).post('/ไทย', () => ran.push('paid'), {
+      detail: { ...apiTokenDocs },
+      parse: 'json'
+    })
+    guard.watch(app)
+    const post = (authorization?: string) =>
+      app.handle(
+        new Request('http://localhost/ไทย', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}) },
+          body: '{}'
+        })
+      )
+    expect((await post()).status).toBe(401)
+    expect((await post(`Bearer ${tokenA}`)).status).toBe(200)
+    expect((await post(`Bearer ${tokenA}`)).status).toBe(429)
+    expect(ran).toEqual(['paid'])
+  })
+
   test('notices a route replaced in place after the first request', async () => {
     const guard = apiToken({ tokens: [tokenA], perMinute: 100, now: () => 0 })
     const app = new Elysia().use(guard.plugin).get('/r', () => 'open')

@@ -51,12 +51,13 @@ Elysia runs `onRequest` before routing and parsing; everything route-scoped runs
 - The method is compatible: the same method, a route registered with `.all()`, or HEAD on a GET route.
 - The path matches the route's pattern: `:param` is one segment, `:param?` is zero or one, `*` is any rest of the path, and a trailing slash is allowed, because Elysia routes `/chat/` to `/chat`.
 
-The guard reads `app.routes` on every request, keyed by route object, so routes added or replaced after `watch(app)` count too. In case a request reaches a protected route in a form the patterns miss, a global `onTransform` checks again, using the route template Elysia actually matched and the same any-match rule. It runs only for requests the first check did not see, so no request is counted twice. `src/http/api-token.test.ts` covers each of these cases, including the overlapping routes that broke the first two versions.
+The guard reads `app.routes` on every request, keyed by route object, so routes added or replaced after `watch(app)` count too. In case a request reaches a protected route in a form the patterns miss, a global `onTransform` checks again, using the route template Elysia actually matched and the same any-match rule. It runs only for requests the first check did not see, so no request is counted twice. `src/http/api-token.test.ts` covers each of these cases, including the overlapping routes that broke the first two versions and a non-ASCII path that only the `onTransform` check catches.
 
 Two consequences of failing closed:
 
 - An open route that overlaps a protected pattern also needs a token. With `/b/:id` protected, an open `/b/special` answers 401 without one. Give paid routes their own path prefix.
-- A protected route whose static path has non-ASCII characters is compared with the percent-encoded request path, so it falls through to the `onTransform` check: still 401, but a broken body there answers 400 first. Keep protected paths ASCII.
+- The patterns are compared with the normalized, percent-encoded path from `new URL()`, while Elysia routes on the raw path. Two forms therefore fall through to the `onTransform` check: a protected static path with non-ASCII characters, and a parameter whose value is a dot segment (`/a/..`, `/a/%2e`). Both still answer 401 without a token, but a broken body there answers 400 first. Keep protected paths ASCII.
+- When two protected routes overlap, a request is charged to the route with the exact method, else the first registered, which may not be the one Elysia runs. Overlapping protected routes can then let a token past one route's limit. Do not overlap protected paths.
 
 ## Why the default is 10 per minute
 
@@ -73,7 +74,7 @@ Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requ
 | 10 | 4.46 (4.27 to 6.52) |
 | 100 | 5.89 (5.44 to 9.61) |
 
-The ranges overlap in every row, and the medians are within 1.5 µs of each other, against a request that takes seconds once a model answers. The 0-token row is not a baseline without the guard: route matching and the bucket run in every row.
+From 0 to 100 tokens the median rises by 1.5 µs, and those two ranges do not overlap, so that cost is real; the 1- and 10-token rows overlap the 0-token row. Either way it is noise against a request that takes seconds once a model answers. The 0-token row is not a baseline without the guard: route matching and the bucket run in every row.
 
 ## Limits
 
