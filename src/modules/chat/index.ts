@@ -1,13 +1,12 @@
 import { Elysia } from 'elysia'
-import { type ApiToken, apiTokenDocs } from '../../http/api-token'
+import { apiTokenDocs } from '../../http/api-token'
 import { problemDetails, problemRef } from '../../http/problem'
 import { ChatModel } from './model'
 import type { ChatService } from './service'
 
-export const chatModule = (chat: ChatService, access: ApiToken) =>
+export const chatModule = (chat: ChatService) =>
   new Elysia({ prefix: '/chat', tags: ['Chat'] })
     .use(problemDetails)
-    .use(access)
     .post('', ({ body, request }) => chat.stream(body.messages, request.signal), {
       parse: 'json',
       body: ChatModel.body,

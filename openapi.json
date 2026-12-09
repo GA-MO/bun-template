@@ -6,13 +6,36 @@
   },
   "components": {
     "securitySchemes": {
-      "apiToken": {
+      "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "One of the tokens in the server API_TOKENS setting."
+        "description": "One of the tokens listed in the API_TOKENS environment variable."
       }
     },
     "schemas": {
+      "AccessProblem": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "status",
+          "detail"
+        ],
+        "description": "Missing token or rate limit. Same body as go-template: title, status and detail only."
+      },
       "Problem": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -522,7 +545,7 @@
         "description": "Streams an AI SDK UI message stream as Server-Sent Events. Send the messages array that useChat from @ai-sdk/react keeps.",
         "security": [
           {
-            "apiToken": []
+            "bearer": []
           }
         ],
         "responses": {
@@ -541,7 +564,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/AccessProblem"
                 }
               }
             }
@@ -557,19 +580,20 @@
             }
           },
           "429": {
-            "description": "This token sent too many requests",
+            "description": "This token sent too many requests to this route",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/AccessProblem"
                 }
               }
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait before the next request",
+                "description": "Seconds to wait before the next request with this token.",
                 "schema": {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1
                 }
               }
             }

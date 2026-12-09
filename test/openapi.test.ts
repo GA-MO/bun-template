@@ -48,11 +48,12 @@ describe('OpenAPI spec', () => {
   })
 
   test('documents the bearer token on /chat with its 401 and 429 answers', () => {
-    expect(spec.components.securitySchemes?.['apiToken']).toEqual(
+    expect(spec.components.securitySchemes?.['bearer']).toEqual(
       expect.objectContaining({ type: 'http', scheme: 'bearer' })
     )
+    expect(spec.components.schemas['AccessProblem']?.required).toEqual(['title', 'status', 'detail'])
     const chat = spec.paths['/chat']?.['post']
-    expect(chat?.security).toEqual([{ apiToken: [] }])
+    expect(chat?.security).toEqual([{ bearer: [] }])
     expect(Object.keys(chat?.responses ?? {})).toEqual(expect.arrayContaining(['401', '429']))
     expect(spec.paths['/notes']?.['get']?.security).toBeUndefined()
   })

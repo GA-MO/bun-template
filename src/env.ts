@@ -12,6 +12,8 @@ const Ai = z.discriminatedUnion('AI_PROVIDER', [
   })
 ])
 
+const minTokenLength = 16
+
 const Base = z.object({
   NODE_ENV: Mode,
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
@@ -21,21 +23,30 @@ const Base = z.object({
   API_TOKENS: z
     .string()
     .default('')
-    .transform((value) => [...new Set(value.split(',').map((token) => token.trim()))].filter(Boolean))
-    .pipe(
-      z.array(
-        z
-          .string()
-          .min(16, 'Each token needs at least 16 characters. Generate one with: openssl rand -hex 32')
-          .regex(/^[\x21-\x7E]+$/, 'Tokens may contain only printable ASCII without spaces')
-      )
-    ),
+    .transform((raw, context) => {
+      const tokens: string[] = []
+      for (const [index, entry] of raw.split(',').entries()) {
+        const token = entry.trim()
+        if (token === '') continue
+        const problem = !/^[\x21-\x7E]+$/.test(token)
+          ? `Entry ${index + 1} must be printable ASCII with no spaces`
+          : token.length < minTokenLength
+            ? `Entry ${index + 1} is shorter than ${minTokenLength} characters, generate one with openssl rand -hex 32`
+            : undefined
+        if (problem) {
+          context.addIssue({ code: 'custom', message: problem })
+          return z.NEVER
+        }
+        if (!tokens.includes(token)) tokens.push(token)
+      }
+      return tokens
+    }),
   CHAT_RATE_LIMIT: z.coerce
-    .number('Use a whole number from 1 to 10000 (requests per minute per token)')
+    .number('Must be a whole number of requests per minute from 1 to 10000')
     .int()
     .min(1)
     .max(10_000)
-    .default(20)
+    .default(10)
 })
 
 const Env = z
@@ -45,7 +56,7 @@ const Env = z
     path: ['AI_PROVIDER']
   })
   .refine((env) => !(env.NODE_ENV === 'production' && env.API_TOKENS.length === 0), {
-    message: 'Set API_TOKENS to one or more comma-separated tokens. Production refuses to start without them.',
+    message: 'Required in production: a comma-separated list of tokens, for example from openssl rand -hex 32',
     path: ['API_TOKENS']
   })
 

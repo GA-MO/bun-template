@@ -11,7 +11,7 @@ describe('parseEnv', () => {
       DATABASE_POOL_MAX: 10,
       DATABASE_PREPARE: true,
       API_TOKENS: [],
-      CHAT_RATE_LIMIT: 20,
+      CHAT_RATE_LIMIT: 10,
       AI_PROVIDER: 'none'
     })
   })
@@ -29,14 +29,37 @@ describe('parseEnv', () => {
 
   test.each(['0', '-5', '1.5', 'abc', '20000'])('explains the range when CHAT_RATE_LIMIT is %s', (value) => {
     expect(() => parseEnv({ ...base, CHAT_RATE_LIMIT: value })).toThrow(
-      'CHAT_RATE_LIMIT: Use a whole number from 1 to 10000 (requests per minute per token)'
+      'CHAT_RATE_LIMIT: Must be a whole number of requests per minute from 1 to 10000'
     )
   })
 
-  test('never prints a rejected token', () => {
-    const secret = 'short-secret'
-    expect(() => parseEnv({ ...base, API_TOKENS: `${tokenA},${secret}` })).toThrow('API_TOKENS')
-    expect(() => parseEnv({ ...base, API_TOKENS: `${tokenA},${secret}` })).not.toThrow(secret)
+  const badEntries: [string, string, string][] = [
+    [
+      'too short',
+      `${tokenA},,short-secret`,
+      'API_TOKENS: Entry 3 is shorter than 16 characters, generate one with openssl rand -hex 32'
+    ],
+    ['a space inside', `my secret token value`, 'API_TOKENS: Entry 1 must be printable ASCII with no spaces'],
+    ['a tab inside', `${tokenA},secret\ttoken-value-x`, 'API_TOKENS: Entry 2 must be printable ASCII with no spaces'],
+    ['non-ASCII', `ความลับ-ยาวพอสมควรแล้วนะ`, 'API_TOKENS: Entry 1 must be printable ASCII with no spaces']
+  ]
+  test.each(badEntries)('names the API_TOKENS entry by position, never by value, when it is %s', (_, raw, message) => {
+    const error = (() => {
+      try {
+        parseEnv({ ...base, API_TOKENS: raw })
+      } catch (thrown) {
+        return String(thrown)
+      }
+      return ''
+    })()
+    expect(error).toContain(message)
+    for (const entry of raw.split(',').filter(Boolean)) expect(error).not.toContain(entry)
+  })
+
+  test('says how to make a token when production has none', () => {
+    expect(() => parseEnv({ ...base, NODE_ENV: 'production' })).toThrow(
+      'API_TOKENS: Required in production: a comma-separated list of tokens, for example from openssl rand -hex 32'
+    )
   })
 
   test('reads an OpenRouter setup', () => {

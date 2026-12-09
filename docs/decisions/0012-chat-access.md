@@ -6,59 +6,76 @@ Date: 2026-12-10. Status: accepted.
 
 `/chat` spends money on every request once `AI_PROVIDER=openrouter` is set. Shipped open, a template copied into a new project would leave a paid endpoint on the internet. The template needs a gate that works on day one, costs nothing to run, and can be swapped for a real login later.
 
+go-template solved the same problem first: [go-template ADR 0011](https://github.com/GA-MO/go-template/blob/main/docs/decisions/0011-api-tokens-and-rate-limit.md). This template follows that contract to the letter, so a frontend can switch between the two backends without changing its auth or retry code.
+
 ## Decision
 
-`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`, an Elysia plugin. `createApp` builds one from `API_TOKENS` and `CHAT_RATE_LIMIT` and passes it to `chatModule`, which `.use()`s it. To protect another module, hold the plugin in a variable in `createApp` and pass it to both modules: they then share one bucket per token, so `CHAT_RATE_LIMIT` caps the token's requests across both. For a separate limit, build a second plugin with its own setting.
+`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`. `createApp` mounts its plugin first, before the body limit and the JSON check, builds every module, and then calls `protectDocumentedRoutes(app.routes)`. Every route whose OpenAPI `detail.security` lists `bearer` is protected; nothing else is. A route declares it by spreading `apiTokenDocs` into its `detail`, as `/chat` does. A route therefore cannot document the security scheme without enforcing it, which matches go-template's `guard.protect`.
 
 ## Contract
 
-go-template is meant to implement the same contract, so a frontend works against either backend. Change both when this table changes.
-
-| Part | Rule |
+| Case | Response |
 |---|---|
-| Header | `Authorization: Bearer <token>`. The scheme is case-insensitive, one or more spaces before the token, no spaces inside it. |
-| `API_TOKENS` | Comma-separated. Each entry is trimmed; empty entries and duplicates are dropped. Each token is 16+ printable ASCII characters with no spaces. A rejected token is never printed. |
-| Comparison | SHA-256 of the sent token against SHA-256 of every configured token, with a constant-time compare (`timingSafeEqual`), checking all tokens every time. Hashing first gives equal-length inputs, so the token's length does not leak. |
-| Missing or malformed header | 401 problem, `detail: "Send an Authorization: Bearer <token> header."`, `WWW-Authenticate: Bearer`. |
-| Unknown token | 401 problem, `detail: "The API token is not valid."`, `WWW-Authenticate: Bearer error="invalid_token"` ([RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3)). The response never names a configured token. |
-| Rate limit | Token bucket per configured token, in memory. Capacity `CHAT_RATE_LIMIT`, refilled at `CHAT_RATE_LIMIT` per minute, so a token can burst the full amount and then gets one request every `60 / CHAT_RATE_LIMIT` seconds. |
-| Over the limit | 429 problem, `detail: "This token sent too many requests. Try again in N s."`, `Retry-After: N`, where N is the whole seconds until one request is available again, at least 1 ([RFC 9110 §10.2.3](https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3)). |
-| Order | Body size (413) and content type (415) run first for every route, then JSON parsing (400), then the token check (401), then the rate limit (429), then schema validation (422). A schema-invalid body without a valid token gets 401, not 422. A missing or malformed JSON body gets the 400 parse problem before the token check. A 401 spends from no bucket; a 422 with a valid token does. |
-| Production | `NODE_ENV=production` with no tokens fails at startup: `API_TOKENS: Set API_TOKENS to one or more comma-separated tokens. Production refuses to start without them.` |
-| Development | No tokens means no token check, one warning at startup, and one shared bucket for all callers. |
-| OpenAPI | `components.securitySchemes.apiToken` (`http`, `bearer`), `security: [{ apiToken: [] }]` on the route, and 401 and 429 responses, with `Retry-After` on the 429. |
+| No `Authorization` header, a scheme other than `Bearer`, an empty token, or a token not in `API_TOKENS` | 401 `application/problem+json`, `WWW-Authenticate: Bearer realm="api"`, body exactly `{"title":"Unauthorized","status":401,"detail":"Send a valid API token in the Authorization header as Bearer <token>."}`. Same body for every case; it never contains a token. |
+| More than the limit for this token on this route | 429 `application/problem+json`, `Retry-After: N`, body exactly `{"title":"Too Many Requests","status":429,"detail":"Too many requests. Try again in N seconds."}`. N is whole seconds until one request fits, rounded up, at least 1. |
+| `API_TOKENS` empty and `NODE_ENV=production` | The server does not start: `API_TOKENS: Required in production: a comma-separated list of tokens, for example from openssl rand -hex 32`. |
+| `API_TOKENS` empty otherwise | No token needed. One warning at startup. The rate limit still applies, with all callers sharing one bucket per route. |
 
-## Why the default is 20 per minute
+The 401 and 429 bodies have only `title`, `status` and `detail`, because that is what go-template's Huma writes. They are documented as the `AccessProblem` schema. Every other error keeps the full RFC 9457 `Problem` with `type` and `instance` (ADR 0007).
 
-A person chatting sends a message every 10 seconds at the fastest, which is 6 a minute. 20 leaves room for regenerate clicks and client retries, and a burst of 20 covers a page that replays a few turns. It also caps a leaked token at 1,200 requests an hour, and each request runs at most 5 model steps (`isStepCount(5)` in ADR 0010). Raise it for server-to-server callers; lower it when the model is expensive.
+Order, first failure answers:
 
-## Why the token check runs in `onTransform`
+1. Token: 401. This runs in `onRequest`, before body size (413), content type (415), JSON parsing (400) and schema validation (422), so a caller without a token always gets 401 whatever its body.
+2. Rate limit: 429.
+3. Everything the route does: 413, 415, 400, 422, 503.
 
-Elysia runs parse, then transform, then schema validation, then `beforeHandle` ([lifecycle](https://elysiajs.com/essential/life-cycle)). A scoped `onTransform` runs before validation, so a stranger cannot probe the body schema through 422 answers. It also applies only to the module that uses the plugin; `src/http/api-token.test.ts` checks that `/notes` stays open. One limit: JSON parsing runs before transform, so a missing or malformed JSON body without a token gets the 400 parse problem instead of 401, and the app-wide 413 and 415 checks run earlier still. None of these reveal anything about the API. A scoped `onParse` hook does not help: it runs before the JSON parser, but Elysia 1.4.32 wraps anything thrown during parsing in a `ParseError`, so a missing token would answer 400 instead of 401.
+Every request that passes the token check uses one request from the bucket, whatever its outcome. A 401 or a 429 uses nothing.
+
+Each protected route has its own buckets, keyed by method, route path and token. A token's requests to `/chat` do not count against another protected route.
+
+`API_TOKENS` parsing (`src/env.ts`):
+
+- Comma-separated. Spaces around each entry are trimmed, empty entries are skipped, and duplicates count once.
+- Every entry is at least 16 characters of printable ASCII with no spaces or tabs. Otherwise startup fails and names the entry by its position in the list, never by value: `API_TOKENS: Entry 3 is shorter than 16 characters, generate one with openssl rand -hex 32`.
+
+Header parsing: the header is trimmed, the scheme is everything before the first space and is case-insensitive (`bearer` works), and the token is the rest, trimmed. Only a space separates them, so `Bearer<TAB>token` is a 401.
+
+`CHAT_RATE_LIMIT` is a whole number of requests per minute from 1 to 10000, default 10. Each token starts with a full bucket and regains one request every `60 / CHAT_RATE_LIMIT` seconds.
+
+## Why the check runs in onRequest
+
+Elysia runs `onRequest` before routing and parsing; everything route-scoped runs after the body is parsed ([lifecycle](https://elysiajs.com/essential/life-cycle)). A route-scoped hook cannot answer 401 before a 400 for broken JSON: a scoped `onTransform` runs after parsing, and a scoped `onParse` runs before the parser but Elysia 1.4.32 wraps anything it throws in a `ParseError`, so the caller would get 400.
+
+`onRequest` does not know the route, so the plugin keeps its own list of protected routes, built from `app.routes` after every module is mounted. Each path becomes a pattern: `:param` matches one segment, and a trailing slash is allowed because Elysia routes `/chat/` to `/chat`. In case a request reaches a protected route in a form the pattern misses, the plugin also checks in a global `onTransform`, keyed by the route Elysia actually matched. That second check only runs for requests the first one did not see, so no request is counted twice.
+
+## Why the default is 10 per minute
+
+The same default as go-template. A person chatting sends a message every few seconds at most, so 10 covers a quick burst of follow-ups. One request here runs at most 5 model steps (`isStepCount(5)`, ADR 0010), so 10 caps one token at 50 model calls a minute. Raise it for server-to-server callers.
 
 ## Cost
 
-Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requests per setup, order alternating each round, after a 5,000-request warm-up. Bun 1.4.4 on an idle Apple M4.
+Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requests per setup, order alternating each round, after a 5,000-request warm-up. Bun 1.4.4 on an Apple M4, 1-minute load average 1.96 before and 2.52 after.
 
 | Configured tokens | µs per request, median (range) |
 |---|---|
-| 0 (check off) | 4.10 (3.15 to 5.24) |
-| 1 | 4.78 (3.73 to 6.84) |
-| 10 | 4.83 (3.86 to 5.97) |
-| 100 | 6.67 (4.91 to 9.74) |
+| 0 (check off, shared bucket) | 3.94 (3.65 to 4.29) |
+| 1 | 4.04 (3.96 to 4.72) |
+| 10 | 4.66 (4.06 to 5.12) |
+| 100 | 5.32 (5.21 to 7.41) |
 
-The ranges overlap: the check adds well under a microsecond for a handful of tokens and about 2.6 µs at 100, against a chat request that takes seconds. Absolute numbers rise several-fold when the machine is busy, but the ratios between setups hold. A first run reported 20.9 µs for 10 tokens; it did not reproduce on rerun, so it is not used.
+At 100 tokens the check adds about 1.4 µs to a request that takes seconds once a model answers.
 
 ## Limits
 
-- **One process only.** Buckets live in the process memory. Two instances behind a load balancer each allow the full rate, and a restart refills every bucket. For more than one instance, move the limit to Redis (a shared bucket per token) or to the gateway in front (Cloudflare, an API gateway, nginx `limit_req`).
-- **Tokens are static.** Changing `API_TOKENS` needs a restart. There is no per-token name, scope or expiry.
-- **Requests with a bad token are not rate limited.** They cost one hash and never reach the model. Tokens of 32+ random characters make guessing impractical, but a public deployment should still limit by IP at the edge.
-- The map holds one entry per configured token, so it cannot grow from outside. Limiting by IP instead would need eviction, and IPs behind a proxy are not reliable without trusting `X-Forwarded-For`.
+- **One process only.** Buckets live in process memory. Two instances behind a load balancer each allow the full rate, and a restart refills every bucket. For more than one instance, move the limit to Redis (a shared bucket per token and route) or to the gateway in front (Cloudflare, an API gateway, nginx `limit_req`), and keep the same 429 and `Retry-After` contract.
+- **Tokens rotate by restart.** Add the new token, deploy, move callers, remove the old one, deploy again.
+- **A token identifies a caller, not a person.** Every user behind one frontend shares its token and bucket.
+- **Never ship a token to a browser.** Browser apps call their own server, which adds the token.
+- **Requests with a bad token are not rate limited.** They cost one hash and never reach the model. Tokens of 32 random hex characters make guessing impractical; limit by IP at the edge for a public deployment.
+- The bucket map holds at most one entry per token per protected route, so it cannot grow from outside traffic.
 
 ## Why no user login in the template
 
-- Login differs per product: sessions or JWTs, OAuth providers, hosted services (Clerk, WorkOS), libraries (Better Auth). Any choice here would be removed by half the projects that copy the template.
-- Login brings tables, email, password reset and CSRF handling that a backend for one frontend or one AI agent may not need.
-- What every project needs on day one is that the paid endpoint is not open. A bearer token does that with two environment variables and one file.
-- When a project adds login, replace the token check inside `apiToken` with a session lookup and key the buckets by user id. The routes, the 401 and 429 problems, and the OpenAPI security entry stay as they are.
+- Login differs per product: a hosted provider (Clerk, Auth0, Supabase), a client's SSO, sessions in Postgres, or the frontend framework's own auth. Each changes the schema, the routes and the frontend. A template that picks one is wrong for most projects and costs more to remove than to add.
+- What every project needs on day one is that the paid endpoint is not open. A bearer token does that with two environment variables and one file, and stays useful for service-to-service calls after a project adds login.
+- When a project adds login, replace `identify` in `api-token.ts` with a session lookup and key the buckets by user id. The routes, the 401 and 429 bodies, and the OpenAPI security entry stay as they are.

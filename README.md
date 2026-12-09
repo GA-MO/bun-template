@@ -65,8 +65,8 @@ It ships two example modules:
 | `AI_PROVIDER` | `none` | `none`, `mock` (scripted demo model) or `openrouter`. |
 | `OPENROUTER_API_KEY` | none | Required when `AI_PROVIDER=openrouter`. |
 | `OPENROUTER_MODEL` | none | Required when `AI_PROVIDER=openrouter`, for example a model id from openrouter.ai. |
-| `API_TOKENS` | empty | Comma-separated bearer tokens for `/chat`, each 16+ printable ASCII characters (`openssl rand -hex 32`). Spaces around tokens and duplicates are dropped. Required in production. |
-| `CHAT_RATE_LIMIT` | `20` | Requests per minute per token, 1 to 10,000. A token can burst this many at once, then gets one more every `60 / CHAT_RATE_LIMIT` seconds. |
+| `API_TOKENS` | empty | Comma-separated bearer tokens for `/chat`, each 16+ printable ASCII characters with no spaces (`openssl rand -hex 32`). Spaces around entries, empty entries and duplicates are dropped. Required in production. |
+| `CHAT_RATE_LIMIT` | `10` | Requests per minute per token on each protected route, 1 to 10000. A token can burst this many at once, then gets one more every `60 / CHAT_RATE_LIMIT` seconds. |
 
 `src/env.ts` validates all of them at startup and names every wrong variable in one error.
 
