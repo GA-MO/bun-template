@@ -82,18 +82,16 @@ describe('notes CRUD', () => {
   })
 })
 
-describe('notes errors are RFC 9457 problems', () => {
+describe('notes errors have the same problem body as go-template', () => {
   test('unknown id is 404 with a readable detail', async () => {
     const id = '0b9d6c1e-3f3c-4a51-9d3e-5d6b1f0a2c11'
     const { status, type, json } = await call('GET', `/notes/${id}`)
     expect(status).toBe(404)
     expect(type).toBe('application/problem+json')
-    expect(json).toEqual({
-      type: 'urn:problem:not_found',
-      title: 'Not found',
+    expect(json).toStrictEqual({
+      title: 'Not Found',
       status: 404,
-      detail: `No note has id ${id}. It may have been deleted.`,
-      instance: `/notes/${id}`
+      detail: `No note has id ${id}. It may have been deleted.`
     })
   })
 
@@ -101,17 +99,18 @@ describe('notes errors are RFC 9457 problems', () => {
     const { status, type, json } = await call('POST', '/notes', { title: '   ' })
     expect(status).toBe(422)
     expect(type).toBe('application/problem+json')
-    expect(json).toMatchObject({
-      type: 'urn:problem:validation',
+    expect(json).toStrictEqual({
+      title: 'Unprocessable Entity',
       status: 422,
-      errors: [{ in: 'body', pointer: '#/title', detail: 'Title cannot be empty' }]
+      detail: 'The request body has 1 invalid field(s). First: Title cannot be empty',
+      errors: [{ location: 'body.title', message: 'Title cannot be empty', value: '   ' }]
     })
   })
 
   test('malformed JSON is a 400', async () => {
     const { status, json } = await call('POST', '/notes', '{"title": ')
     expect(status).toBe(400)
-    expect(json).toMatchObject({ type: 'urn:problem:bad_request' })
+    expect(json).toMatchObject({ title: 'Bad Request', status: 400 })
   })
 
   test('a body over 1 MB is a 413 problem', async () => {
@@ -125,7 +124,7 @@ describe('notes errors are RFC 9457 problems', () => {
     )
     expect(response.status).toBe(413)
     expect(await response.json()).toMatchObject({
-      type: 'urn:problem:payload_too_large',
+      title: 'Request Entity Too Large',
       detail: expect.stringContaining('1048576')
     })
   })
@@ -141,7 +140,7 @@ describe('notes errors are RFC 9457 problems', () => {
     }
     const response = await app.handle(new Request('http://localhost/notes', { method: 'POST', headers, body }))
     expect(response.status).toBe(415)
-    expect(await response.json()).toMatchObject({ type: 'urn:problem:unsupported_media_type' })
+    expect(await response.json()).toMatchObject({ title: 'Unsupported Media Type', status: 415 })
   })
 
   test('a route that does not exist is a 404 problem', async () => {
@@ -151,27 +150,38 @@ describe('notes errors are RFC 9457 problems', () => {
   })
 
   const badBodies: [string, unknown, string][] = [
-    ['missing title', {}, '#/title'],
-    ['title is a number', { title: 42 }, '#/title'],
-    ['title is null', { title: null }, '#/title'],
-    ['title over 200 chars', { title: 'x'.repeat(201) }, '#/title'],
-    ['body over 10,000 chars', { title: 'ok', body: 'x'.repeat(10_001) }, '#/body'],
-    ['misspelled field', { title: 'ok', titel: 'typo' }, '#'],
-    ['a NUL character in the title', { title: 'a\u0000b' }, '#/title'],
-    ['a NUL character in the body', { title: 'ok', body: 'a\u0000b' }, '#/body'],
-    ['an array instead of an object', [{ title: 'ok' }], '#']
+    ['missing title', {}, 'body.title'],
+    ['title is a number', { title: 42 }, 'body.title'],
+    ['title is null', { title: null }, 'body.title'],
+    ['title over 200 chars', { title: 'x'.repeat(201) }, 'body.title'],
+    ['body over 10,000 chars', { title: 'ok', body: 'x'.repeat(10_001) }, 'body.body'],
+    ['misspelled field', { title: 'ok', titel: 'typo' }, 'body'],
+    ['a NUL character in the title', { title: 'a\u0000b' }, 'body.title'],
+    ['a NUL character in the body', { title: 'ok', body: 'a\u0000b' }, 'body.body'],
+    ['an array instead of an object', [{ title: 'ok' }], 'body']
   ]
-  test.each(badBodies)('create rejects %s', async (_, body, pointer) => {
+  test.each(badBodies)('create rejects %s', async (_, body, location) => {
     const { status, json } = await call('POST', '/notes', body)
     expect(status).toBe(422)
-    expect(json).toMatchObject({ errors: [{ in: 'body', pointer }] })
+    expect(json).toMatchObject({ errors: [{ location }] })
+  })
+
+  test('echoes a short rejected value and leaves out a long one', async () => {
+    const { json } = await call('POST', '/notes', { title: 42, body: 'x'.repeat(10_001) })
+    expect(json).toMatchObject({
+      errors: [
+        { location: 'body.title', message: expect.any(String), value: 42 },
+        { location: 'body.body', message: expect.any(String) }
+      ]
+    })
+    expect(JSON.stringify(json)).not.toContain('x'.repeat(300))
   })
 
   test('an empty patch says which fields to send', async () => {
     const note = await create('keep')
     const { status, json } = await call('PATCH', `/notes/${note.id}`, {})
     expect(status).toBe(422)
-    expect(json).toMatchObject({ errors: [{ in: 'body', pointer: '#', detail: 'Send at least one of title or body' }] })
+    expect(json).toMatchObject({ errors: [{ location: 'body', message: 'Send at least one of title or body' }] })
   })
 
   test('patching a missing note is 404', async () => {
@@ -194,7 +204,7 @@ describe('notes errors are RFC 9457 problems', () => {
   test.each(badQueries)('list rejects ?%s', async (query, name) => {
     const { status, json } = await call('GET', `/notes?${query}`)
     expect(status).toBe(422)
-    expect(json).toMatchObject({ errors: [{ in: 'query', name }] })
+    expect(json).toMatchObject({ errors: [{ location: `query.${name}` }] })
   })
 
   test.each(['abc', '1', `${'0'.repeat(36)}`, '%27%20OR%201%3D1'])(
@@ -202,7 +212,7 @@ describe('notes errors are RFC 9457 problems', () => {
     async (id) => {
       const { status, json } = await call('GET', `/notes/${id}`)
       expect(status).toBe(422)
-      expect(json).toMatchObject({ errors: [{ in: 'params', name: 'id', detail: 'Note id must be a UUID' }] })
+      expect(json).toMatchObject({ errors: [{ location: 'path.id', message: 'Note id must be a UUID' }] })
     }
   )
 })

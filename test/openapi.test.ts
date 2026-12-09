@@ -16,7 +16,13 @@ const Spec = z.object({
     )
   ),
   components: z.object({
-    schemas: z.record(z.string(), z.object({ required: z.array(z.string()).optional() })),
+    schemas: z.record(
+      z.string(),
+      z.object({
+        required: z.array(z.string()).optional(),
+        properties: z.record(z.string(), z.unknown()).optional()
+      })
+    ),
     securitySchemes: z.record(z.string(), z.object({ type: z.string(), scheme: z.string() })).optional()
   })
 })
@@ -33,8 +39,11 @@ describe('OpenAPI spec', () => {
     ])
   })
 
-  test('documents errors as RFC 9457 problems', () => {
-    expect(spec.components.schemas['Problem']?.required).toEqual(['type', 'title', 'status', 'detail', 'instance'])
+  test('documents every error with the problem body go-template sends', () => {
+    const problem = spec.components.schemas['Problem']
+    expect(problem?.required).toEqual(['title', 'status', 'detail'])
+    expect(Object.keys(problem?.properties ?? {})).toEqual(['title', 'status', 'detail', 'errors'])
+    expect(spec.components.schemas['AccessProblem']).toBeUndefined()
   })
 
   test('lists only JSON request bodies, matching the 415 for anything else', () => {
@@ -51,7 +60,6 @@ describe('OpenAPI spec', () => {
     expect(spec.components.securitySchemes?.['bearer']).toEqual(
       expect.objectContaining({ type: 'http', scheme: 'bearer' })
     )
-    expect(spec.components.schemas['AccessProblem']?.required).toEqual(['title', 'status', 'detail'])
     const chat = spec.paths['/chat']?.['post']
     expect(chat?.security).toEqual([{ bearer: [] }])
     expect(Object.keys(chat?.responses ?? {})).toEqual(expect.arrayContaining(['401', '429']))

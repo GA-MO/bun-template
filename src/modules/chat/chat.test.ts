@@ -147,7 +147,7 @@ describe('POST /chat', () => {
     expect(response.status).toBe(503)
     expect(response.headers.get('content-type')).toBe('application/problem+json')
     expect(await response.json()).toMatchObject({
-      type: 'urn:problem:unavailable',
+      title: 'Service Unavailable',
       detail: expect.stringContaining('AI_PROVIDER')
     })
   })
@@ -209,7 +209,30 @@ describe('POST /chat', () => {
     [
       'a tool part with a 65-character name',
       { messages: [{ id: 'm1', role: 'user', parts: [{ type: `tool-${'x'.repeat(65)}`, state: 'input-available' }] }] }
-    ]
+    ],
+    ['a trigger useChat never sends', { ...userAsks('hi'), trigger: 'delete-chat' }],
+    ['a chat id over 200 characters', { ...userAsks('hi'), id: 'x'.repeat(201) }],
+    ['a numeric chat id', { ...userAsks('hi'), id: 7 }],
+    ['a messageId that is not text', { ...userAsks('hi'), messageId: ['m1'] }],
+    ['a null trigger', { ...userAsks('hi'), trigger: null }],
+    ...(
+      [
+        ['an unfinished call to an invented tool name', 'tool-multi_tool_use.parallel', 'input-available'],
+        ['a finished call with a 257-character tool name', `tool-${'x'.repeat(257)}`, 'output-available'],
+        ['a finished call with a control character in the tool name', 'tool-a\nb', 'output-error'],
+        ['a finished call with an empty tool name', 'tool-', 'output-available'],
+        ['a finished call with an unknown state', 'tool-multi_tool_use.parallel', 'output-maybe']
+      ] satisfies [string, string, string][]
+    ).map(([label, type, state]): [string, unknown] => [
+      label,
+      {
+        messages: [
+          ...userAsks('hi').messages,
+          { id: 'm2', role: 'assistant', parts: [{ type, toolCallId: 'c1', state, input: {}, output: {} }] },
+          { id: 'm3', role: 'user', parts: [{ type: 'text', text: 'again' }] }
+        ]
+      }
+    ])
   ]
   test.each(badBodies)('rejects %s with a 422 before calling the model', async (_, body) => {
     const model = scriptedModel()
@@ -218,16 +241,16 @@ describe('POST /chat', () => {
     expect(model.doStreamCalls).toHaveLength(0)
   })
 
-  const readableErrors: [string, Record<string, unknown>, { pointer: string; detail: string }][] = [
+  const readableErrors: [string, Record<string, unknown>, { location: string; message: string }][] = [
     [
       'an unknown part type',
       { type: 'source-url', url: 'http://x' },
-      { pointer: '#/messages/0/parts/0', detail: 'Part type must be text, reasoning, step-start, file' }
+      { location: 'body.messages[0].parts[0]', message: 'Part type must be text, reasoning, step-start, file' }
     ],
     [
       'a remote file URL',
       { type: 'file', mediaType: 'text/plain', url: 'https://example.com/a.txt' },
-      { pointer: '#/messages/0/parts/0/url', detail: 'url must be a base64 data URL' }
+      { location: 'body.messages[0].parts[0].url', message: 'url must be a base64 data URL' }
     ],
     [
       'a provider file reference',
@@ -237,7 +260,7 @@ describe('POST /chat', () => {
         url: 'data:image/png;base64,iVBORw0KGgo=',
         providerReference: { openai: 'file-x' }
       },
-      { pointer: '#/messages/0/parts/0', detail: 'Remove providerReference.' }
+      { location: 'body.messages[0].parts[0]', message: 'Remove providerReference.' }
     ]
   ]
   test.each(readableErrors)('explains %s in the 422', async (_, part, expected) => {
@@ -249,8 +272,73 @@ describe('POST /chat', () => {
     )
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({
-      errors: [{ in: 'body', pointer: expected.pointer, detail: expect.stringContaining(expected.detail) }]
+      errors: [{ location: expected.location, message: expect.stringContaining(expected.message) }]
     })
+  })
+
+  test.each([
+    ['a new message', { id: 'chat-1', trigger: 'submit-message' }],
+    ['a regenerated message', { id: 'chat-1', trigger: 'regenerate-message', messageId: 'm9' }],
+    ['an empty chat id', { id: '' }]
+  ])('accepts the body useChat sends for %s', async (_, extra) => {
+    const model = scriptedModel()
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {
+      ...userAsks('What do I need to buy?'),
+      ...extra
+    })
+    expect(response.status).toBe(200)
+    await response.text()
+    expect(model.doStreamCalls).toHaveLength(2)
+  })
+
+  test('accepts a finished call to an invented tool name and leaves it out of what the model sees', async () => {
+    const invented = 'multi_tool_use.parallel'
+    const longest = `${'x'.repeat(250)}.tool`
+    const model = scriptedModel()
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {
+      messages: [
+        ...userAsks('find milk').messages,
+        {
+          id: 'm2',
+          role: 'assistant',
+          parts: [
+            { type: 'step-start' },
+            { type: `tool-${invented}`, toolCallId: 'c1', state: 'output-error', input: {}, errorText: 'failed' },
+            { type: `tool-${longest}`, toolCallId: 'c2', state: 'output-available', input: {}, output: { ok: 1 } },
+            { type: 'step-start' },
+            { type: 'text', text: 'Sorry, let me retry.' }
+          ]
+        },
+        { id: 'm3', role: 'user', parts: [{ type: 'text', text: 'again' }] }
+      ]
+    })
+    expect(response.status).toBe(200)
+    await response.text()
+    const prompt = JSON.stringify(model.doStreamCalls[0]?.prompt)
+    expect(prompt).not.toContain(invented)
+    expect(prompt).not.toContain(longest)
+    expect(prompt).toContain('Sorry, let me retry.')
+  })
+
+  test('drops an assistant turn that held only an invented tool call', async () => {
+    const model = scriptedModel()
+    const response = await post(createApp({ db: database.db, model, docs: false, access: openAccess }), {
+      messages: [
+        ...userAsks('find milk').messages,
+        {
+          id: 'm2',
+          role: 'assistant',
+          parts: [
+            { type: 'step-start' },
+            { type: 'tool-a.b', toolCallId: 'c1', state: 'output-error', input: {}, errorText: 'failed' }
+          ]
+        },
+        { id: 'm3', role: 'user', parts: [{ type: 'text', text: 'again' }] }
+      ]
+    })
+    expect(response.status).toBe(200)
+    await response.text()
+    expect(model.doStreamCalls[0]?.prompt.map(({ role }) => role)).toEqual(['system', 'user', 'user'])
   })
 
   test('accepts a base64 data URL file from the client', async () => {
@@ -281,7 +369,7 @@ describe('POST /chat', () => {
     const problem = await response.json()
     expect(problem).toMatchObject({
       detail: expect.stringContaining('not valid AI SDK UI messages'),
-      errors: [expect.objectContaining({ in: 'body', pointer: expect.stringMatching(/^#\/messages\/0/) })]
+      errors: [expect.objectContaining({ location: expect.stringMatching(/^body\.messages\[0\]/) })]
     })
     expect(model.doStreamCalls).toHaveLength(0)
   })
@@ -302,7 +390,7 @@ describe('POST /chat', () => {
     )
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({
-      errors: [{ in: 'body', pointer: '#/messages/1/parts/0/input/query', detail: 'query must be text' }]
+      errors: [{ location: 'body.messages[1].parts[0].input.query', message: 'query must be text' }]
     })
   })
 
@@ -322,7 +410,7 @@ describe('POST /chat', () => {
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({
       detail: expect.stringContaining('deleteAll'),
-      errors: [{ in: 'body', pointer: '#/messages/0/parts/0/input' }]
+      errors: [{ location: 'body.messages[0].parts[0].input' }]
     })
   })
 
