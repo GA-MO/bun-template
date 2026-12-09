@@ -22,11 +22,16 @@ export const Problem = z
 
 export type Problem = z.infer<typeof Problem>
 
-const requestParts = ['body', 'query', 'params', 'headers'] as const
-type RequestPart = (typeof requestParts)[number]
+const requestPartNames = {
+  body: 'request body',
+  query: 'query string',
+  params: 'URL',
+  headers: 'request headers'
+} as const
+type RequestPart = keyof typeof requestPartNames
 
 function isRequestPart(value: string): value is RequestPart {
-  return requestParts.some((part) => part === value)
+  return Object.hasOwn(requestPartNames, value)
 }
 
 function fieldError(part: RequestPart, path: string, detail: string): FieldError {
@@ -36,11 +41,14 @@ function fieldError(part: RequestPart, path: string, detail: string): FieldError
 }
 
 function fromValidation(error: Readonly<ValidationError>) {
-  if (!isRequestPart(error.type)) return new AppError('internal', 'The server built a response it could not send.')
+  if (!isRequestPart(error.type)) {
+    console.error(error)
+    return new AppError('internal', 'The server built a response it could not send.')
+  }
   const part = error.type
   const errors = error.all.map(({ path, message }) => fieldError(part, path, message ?? 'Invalid value'))
   const first = errors[0]
-  const where = part === 'body' ? 'request body' : part === 'params' ? 'URL' : `request ${part}`
+  const where = requestPartNames[part]
   const detail = first
     ? `The ${where} has ${errors.length} invalid field(s). First: ${first.detail}`
     : `The ${where} is invalid.`
