@@ -2,6 +2,7 @@ import { openapi } from '@elysia/openapi'
 import type { LanguageModel } from 'ai'
 import { Elysia } from 'elysia'
 import type { Database } from './db/client'
+import { bodyLimit } from './http/body-limit'
 import { problemDetails } from './http/problem'
 import { chatModule } from './modules/chat'
 import { createChatService } from './modules/chat/service'
@@ -19,6 +20,7 @@ export function createApp({ db, model, docs }: AppOptions) {
   const chat = createChatService({ model, notes })
 
   return new Elysia()
+    .use(bodyLimit)
     .use(problemDetails)
     .use(
       openapi({

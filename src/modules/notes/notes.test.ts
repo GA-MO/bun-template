@@ -114,6 +114,22 @@ describe('notes errors are RFC 9457 problems', () => {
     expect(json).toMatchObject({ type: 'urn:problem:bad_request' })
   })
 
+  test('a body over 1 MB is a 413 problem', async () => {
+    const body = JSON.stringify({ title: 'big', body: 'x'.repeat(1024 * 1024) })
+    const response = await app.handle(
+      new Request('http://localhost/notes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+        body
+      })
+    )
+    expect(response.status).toBe(413)
+    expect(await response.json()).toMatchObject({
+      type: 'urn:problem:payload_too_large',
+      detail: expect.stringContaining('1048576')
+    })
+  })
+
   test('a route that does not exist is a 404 problem', async () => {
     const { status, json } = await call('GET', '/nope')
     expect(status).toBe(404)

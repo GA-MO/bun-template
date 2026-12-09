@@ -98,6 +98,31 @@ describe('POST /chat', () => {
     expect((arrivals.at(-1) ?? 0) - (arrivals[0] ?? 0)).toBeGreaterThan(60)
   })
 
+  test('reports tool input outside the schema as a tool error in the stream', async () => {
+    const badCall: LanguageModelV4StreamPart[] = [
+      {
+        type: 'tool-call',
+        toolCallId: 'call-2',
+        toolName: 'searchNotes',
+        input: JSON.stringify({ query: '', limit: 500 })
+      },
+      { type: 'finish', usage, finishReason: { unified: 'tool-calls', raw: 'tool_calls' } }
+    ]
+    const model = new MockLanguageModelV4({
+      doStream: [
+        { stream: simulateReadableStream({ chunks: badCall }) },
+        { stream: simulateReadableStream({ chunks: answerStep }) }
+      ]
+    })
+    const response = await post(createApp({ db: database.db, model, docs: false }), userAsks('find nothing'))
+    expect(response.status).toBe(200)
+    const types = events(await response.text()).map((part) =>
+      typeof part === 'object' && part !== null && 'type' in part ? part.type : undefined
+    )
+    expect(types).toContain('tool-input-error')
+    expect(types).not.toContain('tool-output-available')
+  })
+
   test('is a 503 problem with the setting to change when no model is configured', async () => {
     const response = await post(createApp({ db: database.db, model: undefined, docs: false }), userAsks('hi'))
     expect(response.status).toBe(503)
