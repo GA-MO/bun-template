@@ -23,7 +23,7 @@ Every error response is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) pr
 - The kinds live in one table, `problemKinds` in `src/lib/errors.ts`: kind to status and title. A service throws `new AppError('not_found', 'readable detail')`; it never picks a status code.
 - `src/http/problem.ts` maps Elysia's own errors: validation to 422 with one entry per field, unparseable JSON to 400, unknown route to 404, anything unexpected to 500 with a generic detail. The 500 logs the error on the server and does not send it to the client.
 - `errors[]` uses `pointer` (a JSON Pointer as a URI fragment, as in the RFC's example, with `~` and `/` escaped) for body fields and `name` for query, path, header and cookie fields.
-- Submitted values are never echoed back. Elysia's default validation body includes `found`, and the AI SDK's message validation error starts with the whole submitted value; both are rebuilt here from the issue paths and messages only.
+- Submitted values are never echoed back. Elysia's default validation body includes `found`, and the AI SDK's message validation error starts with the whole submitted value; both are rebuilt here from the issue paths and messages only. The one exception is a chat tool part naming a tool that does not exist: the detail names it, and the name is capped at 64 letters, digits, `_` or `-`.
 - Field messages come from the zod schemas (`'Title cannot be empty'`), so they read as instructions.
 
 ## Text fields

@@ -174,6 +174,28 @@ describe('POST /chat', () => {
       }
     ],
     ['a source-url part', { messages: [{ id: 'm1', role: 'user', parts: [{ type: 'source-url', url: 'http://x' }] }] }],
+    ...(
+      [
+        ['a file part with a provider file reference', { providerReference: { openai: 'file-someone-else' } }],
+        ['a file part with an unknown field', { data: 'x' }],
+        ['a plain-text data URL', { url: 'data:text/plain,hello' }],
+        ['a data URL without a media type', { url: 'data:foo' }],
+        ['a data URL with base64 of the wrong length', { url: 'data:image/png;base64,abc' }],
+        ['a data URL with characters outside base64', { url: 'data:image/png;base64,ab$=' }],
+        ['an upper-case DATA: scheme', { url: 'DATA:image/png;base64,iVBORw0KGgo=' }]
+      ] satisfies [string, Record<string, unknown>][]
+    ).map(([label, change]): [string, unknown] => [
+      label,
+      {
+        messages: [
+          {
+            id: 'm1',
+            role: 'user',
+            parts: [{ type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,iVBORw0KGgo=', ...change }]
+          }
+        ]
+      }
+    ]),
     [
       'a tool part with a 65-character name',
       { messages: [{ id: 'm1', role: 'user', parts: [{ type: `tool-${'x'.repeat(65)}`, state: 'input-available' }] }] }
@@ -184,6 +206,57 @@ describe('POST /chat', () => {
     const response = await post(createApp({ db: database.db, model, docs: false }), body)
     expect(response.status).toBe(422)
     expect(model.doStreamCalls).toHaveLength(0)
+  })
+
+  const readableErrors: [string, Record<string, unknown>, { pointer: string; detail: string }][] = [
+    [
+      'an unknown part type',
+      { type: 'source-url', url: 'http://x' },
+      { pointer: '#/messages/0/parts/0', detail: 'Part type must be text, reasoning, step-start, file' }
+    ],
+    [
+      'a remote file URL',
+      { type: 'file', mediaType: 'text/plain', url: 'https://example.com/a.txt' },
+      { pointer: '#/messages/0/parts/0/url', detail: 'url must be a base64 data URL' }
+    ],
+    [
+      'a provider file reference',
+      {
+        type: 'file',
+        mediaType: 'image/png',
+        url: 'data:image/png;base64,iVBORw0KGgo=',
+        providerReference: { openai: 'file-x' }
+      },
+      { pointer: '#/messages/0/parts/0', detail: 'Remove providerReference.' }
+    ]
+  ]
+  test.each(readableErrors)('explains %s in the 422', async (_, part, expected) => {
+    const response = await post(createApp({ db: database.db, model: scriptedModel(), docs: false }), {
+      messages: [{ id: 'm1', role: 'user', parts: [part] }]
+    })
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({
+      errors: [{ in: 'body', pointer: expected.pointer, detail: expect.stringContaining(expected.detail) }]
+    })
+  })
+
+  test('accepts a base64 data URL file from the client', async () => {
+    const model = scriptedModel()
+    const response = await post(createApp({ db: database.db, model, docs: false }), {
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          parts: [
+            { type: 'file', mediaType: 'text/plain', filename: 'list.txt', url: 'data:text/plain;base64,bWlsaw==' },
+            { type: 'text', text: 'What is in this list?' }
+          ]
+        }
+      ]
+    })
+    expect(response.status).toBe(200)
+    await response.text()
+    expect(model.doStreamCalls).toHaveLength(2)
   })
 
   test('rejects a text part without text through the AI SDK validator', async () => {

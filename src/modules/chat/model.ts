@@ -1,14 +1,37 @@
 import { z } from 'zod'
 import { text } from '../../lib/text'
 
+const base64DataUrl =
+  /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[^;,]*)*;base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})$/
+
+const filePart = z.strictObject(
+  {
+    type: z.enum(['file', 'reasoning-file']),
+    mediaType: z.string().min(1).max(255),
+    filename: z.string().max(255).optional(),
+    url: z
+      .string()
+      .regex(
+        base64DataUrl,
+        'url must be a base64 data URL such as data:image/png;base64,iVBORw0KGgo=. Remote URLs are not accepted.'
+      ),
+    providerMetadata: z.record(z.string(), z.unknown()).optional()
+  },
+  {
+    error: (issue) =>
+      issue.code === 'unrecognized_keys'
+        ? `File parts accept only type, mediaType, filename, url and providerMetadata. Remove ${issue.keys.join(', ')}.`
+        : undefined
+  }
+)
+
 const part = z.union(
   [
-    z.looseObject({
-      type: z.union([z.enum(['text', 'reasoning', 'step-start']), z.string().regex(/^tool-[\w-]{1,64}$/)])
-    }),
-    z.looseObject({ type: z.enum(['file', 'reasoning-file']), url: z.string().startsWith('data:') })
+    z.looseObject({ type: z.enum(['text', 'reasoning', 'step-start']) }),
+    z.looseObject({ type: z.templateLiteral(['tool-', z.string().regex(/^[\w-]{1,64}$/)]) }),
+    filePart
   ],
-  'Parts may be text, reasoning, step-start, tool-<name>, or file with a data: URL. Remote URLs and other part types are not accepted.'
+  'Part type must be text, reasoning, step-start, file, reasoning-file or tool-<name> (name up to 64 letters, digits, _ or -).'
 )
 
 const uiMessage = z.looseObject({
