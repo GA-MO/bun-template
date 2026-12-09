@@ -1,69 +1,65 @@
 import { Elysia, type ValidationError } from 'elysia'
 import { z } from 'zod'
-import { AppError, bodyPointer, type FieldError, type ProblemKind, problemKinds } from '../lib/errors'
+import { AppError, fieldError, type ProblemKind, problemKinds, type RequestPart } from '../lib/errors'
 
 export const Problem = z
   .object({
-    type: z.string(),
     title: z.string(),
     status: z.number().int(),
     detail: z.string(),
-    instance: z.string(),
     errors: z
       .array(
-        z.discriminatedUnion('in', [
-          z.object({ in: z.literal('body'), pointer: z.string(), detail: z.string() }),
-          z.object({ in: z.enum(['query', 'params', 'headers', 'cookie']), name: z.string(), detail: z.string() })
-        ])
+        z.object({
+          location: z.string().meta({ examples: ['body.messages[0].parts[1].url', 'query.page', 'path.id'] }),
+          message: z.string(),
+          value: z.unknown().optional().meta({ description: 'The rejected value, when it is short' })
+        })
       )
       .optional()
   })
-  .meta({ description: 'RFC 9457 problem details' })
+  .meta({ description: 'Problem details (RFC 9457)' })
 
 export type Problem = z.infer<typeof Problem>
 
-const requestPartNames = {
-  body: 'request body',
-  query: 'query string',
-  params: 'URL',
-  headers: 'request headers',
-  cookie: 'cookies'
-} as const
-type RequestPart = keyof typeof requestPartNames
+const requestParts = {
+  body: { part: 'body', name: 'request body' },
+  query: { part: 'query', name: 'query string' },
+  params: { part: 'path', name: 'URL' },
+  headers: { part: 'header', name: 'request headers' },
+  cookie: { part: 'cookie', name: 'cookies' }
+} as const satisfies Record<string, { part: RequestPart; name: string }>
 
-function isRequestPart(value: string): value is RequestPart {
-  return Object.hasOwn(requestPartNames, value)
-}
-
-function fieldError(part: RequestPart, path: string, detail: string): FieldError {
-  const segments = path === 'root' ? [] : path.split('.').filter(Boolean)
-  if (part === 'body') return { in: 'body', pointer: bodyPointer(segments), detail }
-  return { in: part, name: segments[0] ?? '', detail }
+function isMappedPart(value: string): value is keyof typeof requestParts {
+  return Object.hasOwn(requestParts, value)
 }
 
 function fromValidation(error: Readonly<ValidationError>) {
-  if (!isRequestPart(error.type)) {
+  if (!isMappedPart(error.type)) {
     console.error(error)
     return new AppError('internal', 'The server built a response it could not send.')
   }
-  const part = error.type
-  const errors = error.all.map(({ path, message }) => fieldError(part, path, message ?? 'Invalid value'))
+  const { part, name } = requestParts[error.type]
+  const errors = error.all.map(({ path, message }) =>
+    fieldError({
+      in: part,
+      path: path === 'root' ? [] : path.split('.').filter(Boolean),
+      message: message ?? 'Invalid value',
+      input: error.value
+    })
+  )
   const first = errors[0]
-  const where = requestPartNames[part]
   const detail = first
-    ? `The ${where} has ${errors.length} invalid field(s). First: ${first.detail}`
-    : `The ${where} is invalid.`
+    ? `The ${name} has ${errors.length} invalid field(s). First: ${first.message}`
+    : `The ${name} is invalid.`
   return new AppError('validation', detail, errors)
 }
 
-export function problemResponse(error: AppError, instance: string) {
+export function problemResponse(error: AppError) {
   const { status, title } = problemKinds[error.kind]
   const problem: Problem = {
-    type: `urn:problem:${error.kind}`,
     title,
     status,
     detail: error.message,
-    instance,
     ...(error.errors.length > 0 && { errors: [...error.errors] })
   }
   return new Response(JSON.stringify(problem), {
@@ -87,24 +83,23 @@ export const problemDetails = new Elysia({ name: 'problem-details' })
   .onError({ as: 'global' }, ({ code, error, request, path }) => {
     switch (code) {
       case 'AppError':
-        return problemResponse(error, path)
+        return problemResponse(error)
       case 'VALIDATION':
-        return problemResponse(fromValidation(error), path)
+        return problemResponse(fromValidation(error))
       case 'PARSE':
         return problemResponse(
           simple(
             'bad_request',
             'The request body could not be read. Send valid JSON with content-type: application/json.'
-          ),
-          path
+          )
         )
       case 'NOT_FOUND':
-        return problemResponse(simple('not_found', `No route matches ${request.method} ${path}.`), path)
+        return problemResponse(simple('not_found', `No route matches ${request.method} ${path}.`))
       case 'INVALID_COOKIE_SIGNATURE':
       case 'INVALID_FILE_TYPE':
-        return problemResponse(simple('bad_request', error.message), path)
+        return problemResponse(simple('bad_request', error.message))
       default:
         console.error(error)
-        return problemResponse(simple('internal', 'The request failed on our side. Try again later.'), path)
+        return problemResponse(simple('internal', 'The request failed on our side. Try again later.'))
     }
   })

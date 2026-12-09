@@ -25,10 +25,26 @@ const filePart = z.strictObject(
   }
 )
 
+export const callableToolName = /^[\w-]{1,64}$/
+
+const maxInventedToolNameLength = 256
+const controlCharacter = /\p{Cc}/u
+
+const inventedToolPartType = z.string().refine((type) => {
+  const name = type.slice('tool-'.length)
+  return (
+    type.startsWith('tool-') &&
+    name.length >= 1 &&
+    name.length <= maxInventedToolNameLength &&
+    !controlCharacter.test(name)
+  )
+})
+
 const part = z.union(
   [
     z.looseObject({ type: z.enum(['text', 'reasoning', 'step-start']) }),
-    z.looseObject({ type: z.templateLiteral(['tool-', z.string().regex(/^[\w-]{1,64}$/)]) }),
+    z.looseObject({ type: z.templateLiteral(['tool-', z.string().regex(callableToolName)]) }),
+    z.looseObject({ type: inventedToolPartType, state: z.enum(['output-available', 'output-error']) }),
     filePart
   ],
   'Part type must be text, reasoning, step-start, file, reasoning-file or tool-<name> (name up to 64 letters, digits, _ or -).'
@@ -42,6 +58,16 @@ const uiMessage = z.looseObject({
 
 export const ChatModel = {
   body: z.strictObject({
+    id: z
+      .string()
+      .max(200)
+      .optional()
+      .describe('Chat id that useChat sends. The server keeps no chats, so it ignores it.'),
+    trigger: z
+      .enum(['submit-message', 'regenerate-message'])
+      .optional()
+      .describe('Sent by useChat. Ignored: the answer always continues the messages as sent.'),
+    messageId: z.string().max(200).optional().describe('Sent by useChat when it regenerates a message. Ignored.'),
     messages: z
       .array(uiMessage)
       .min(1, 'Send at least one message')

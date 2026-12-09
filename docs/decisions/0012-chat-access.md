@@ -21,7 +21,7 @@ go-template solved the same problem first: [go-template ADR 0011](https://github
 | `API_TOKENS` empty and `NODE_ENV=production` | The server does not start: `API_TOKENS: Required in production: a comma-separated list of tokens, for example from openssl rand -hex 32`. |
 | `API_TOKENS` empty otherwise | No token needed. One warning at startup. The rate limit still applies, with all callers sharing one bucket per route. |
 
-The 401 and 429 bodies have only `title`, `status` and `detail`, because that is what go-template's Huma writes. They are documented as the `AccessProblem` schema. Every other error keeps the full RFC 9457 `Problem` with `type` and `instance` (ADR 0007).
+The 401 and 429 bodies have only `title`, `status` and `detail`, because that is what go-template's Huma writes. Every other error has the same shape, plus `errors` for a 422 ([0007](0007-errors-and-pagination.md#errors)), so all of them are documented as the one `Problem` schema.
 
 Order, first failure answers:
 

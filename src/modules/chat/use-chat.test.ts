@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from 'bun:test'
+import { afterAll, afterEach, expect, spyOn, test } from 'bun:test'
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider'
 import {
   AbstractChat,
@@ -17,6 +17,18 @@ import { notes } from '../../db/schema'
 const database = await createTestDatabase()
 afterAll(() => database.stop())
 await database.db.insert(notes).values({ title: 'Groceries', body: 'milk and eggs' })
+
+const servers: { stop: () => unknown }[] = []
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((server) => server.stop()))
+})
+
+function serve(model: MockLanguageModelV4) {
+  const app = createApp({ db: database.db, model, docs: false, access: openAccess }).listen(0)
+  servers.push(app)
+  if (!app.server) throw new Error('the app did not start listening')
+  return `http://localhost:${app.server.port}/chat`
+}
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -73,15 +85,12 @@ class Chat extends AbstractChat<UIMessage> {
   readonly memory: MemoryState
   readonly errors: string[]
 
-  constructor(app: ReturnType<typeof createApp>) {
+  constructor(api: string) {
     const memory = new MemoryState()
     const errors: string[] = []
     super({
       state: memory,
-      transport: new DefaultChatTransport({
-        api: 'http://localhost/chat',
-        fetch: (input, init) => app.handle(new Request(input, init))
-      }),
+      transport: new DefaultChatTransport({ api }),
       onError: (error) => errors.push(error.message)
     })
     this.memory = memory
@@ -102,7 +111,7 @@ test('useChat with the default transport chats over several turns, tool calls in
     answer('You need milk and eggs.'),
     answer('Anything else?')
   ])
-  const chat = new Chat(createApp({ db: database.db, model, docs: false, access: openAccess }))
+  const chat = new Chat(serve(model))
 
   await chat.sendMessage({ text: 'What do I need to buy?' })
   await chat.sendMessage({ text: 'Thanks' })
@@ -110,12 +119,12 @@ test('useChat with the default transport chats over several turns, tool calls in
   expect(chat.errors).toEqual([])
   expect(chat.status).toBe('ready')
   expect(chat.parts()).toEqual([
-    { role: 'user', parts: ['text:done'] },
+    { role: 'user', parts: ['text'] },
     {
       role: 'assistant',
       parts: ['step-start', 'tool-searchNotes:output-available', 'step-start', 'text:done']
     },
-    { role: 'user', parts: ['text:done'] },
+    { role: 'user', parts: ['text'] },
     { role: 'assistant', parts: ['step-start', 'text:done'] }
   ])
   const secondTurn = model.doStreamCalls[2]?.prompt ?? []
@@ -124,7 +133,7 @@ test('useChat with the default transport chats over several turns, tool calls in
 
 test('useChat regenerates the last answer', async () => {
   const model = scripted([answer('First try.'), answer('Second try.')])
-  const chat = new Chat(createApp({ db: database.db, model, docs: false, access: openAccess }))
+  const chat = new Chat(serve(model))
 
   await chat.sendMessage({ text: 'hi' })
   await chat.regenerate()
@@ -139,9 +148,12 @@ test('a chat where the model invented a tool name keeps working on the next turn
     answer('Let me try again.'),
     answer('Here you go.')
   ])
-  const chat = new Chat(createApp({ db: database.db, model, docs: false, access: openAccess }))
+  const chat = new Chat(serve(model))
+  const logged = spyOn(console, 'error').mockImplementation(() => undefined)
 
   await chat.sendMessage({ text: 'Find milk and eggs' })
+  expect(logged).toHaveBeenCalled()
+  logged.mockRestore()
   expect(chat.parts()[1]?.parts).toContain('tool-multi_tool_use.parallel:output-error')
 
   await chat.sendMessage({ text: 'Try again' })

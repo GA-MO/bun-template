@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { Elysia } from 'elysia'
 import { z } from 'zod'
+import { type Problem, problemRef } from './problem'
 
 export type ApiTokenOptions = {
   tokens: readonly string[]
@@ -26,10 +27,6 @@ export function tokenBuckets(perMinute: number, now: () => number) {
   }
 }
 
-export const AccessProblem = z
-  .object({ title: z.string(), status: z.number().int(), detail: z.string() })
-  .meta({ description: 'Missing token or rate limit. Same body as go-template: title, status and detail only.' })
-
 export const securityScheme = {
   bearer: {
     type: 'http',
@@ -38,17 +35,12 @@ export const securityScheme = {
   }
 } as const
 
-const accessProblemRef = (description: string) => ({
-  description,
-  content: { 'application/problem+json': { schema: { $ref: '#/components/schemas/AccessProblem' } } }
-})
-
 export const apiTokenDocs = {
   security: [{ bearer: [] }],
   responses: {
-    401: accessProblemRef('The Authorization header is missing or the token is not valid'),
+    401: problemRef('The Authorization header is missing or the token is not valid'),
     429: {
-      ...accessProblemRef('This token sent too many requests to this route'),
+      ...problemRef('This token sent too many requests to this route'),
       headers: {
         'Retry-After': {
           description: 'Seconds to wait before the next request with this token.',
@@ -60,7 +52,7 @@ export const apiTokenDocs = {
 }
 
 function accessProblem(status: 401 | 429, title: string, detail: string, headers: Record<string, string>) {
-  const body: z.infer<typeof AccessProblem> = { title, status, detail }
+  const body: Problem = { title, status, detail }
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...headers, 'content-type': 'application/problem+json' }
@@ -172,7 +164,6 @@ export function apiToken({ tokens, perMinute, now = () => performance.now() }: A
   }
 
   const plugin = new Elysia({ name: 'api-token' })
-    .model({ AccessProblem })
     .error({ AccessDenied })
     .onError({ as: 'global' }, ({ code, error }) => (code === 'AccessDenied' ? error.response : undefined))
     .onRequest(({ request }) => {

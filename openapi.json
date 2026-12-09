@@ -13,7 +13,7 @@
       }
     },
     "schemas": {
-      "AccessProblem": {
+      "Problem": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
@@ -27,6 +27,32 @@
           },
           "detail": {
             "type": "string"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "location": {
+                  "type": "string",
+                  "examples": [
+                    "body.messages[0].parts[1].url",
+                    "query.page",
+                    "path.id"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "value": {
+                  "description": "The rejected value, when it is short"
+                }
+              },
+              "required": [
+                "location",
+                "message"
+              ]
+            }
           }
         },
         "required": [
@@ -34,90 +60,7 @@
           "status",
           "detail"
         ],
-        "description": "Missing token or rate limit. Same body as go-template: title, status and detail only."
-      },
-      "Problem": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "status": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "detail": {
-            "type": "string"
-          },
-          "instance": {
-            "type": "string"
-          },
-          "errors": {
-            "type": "array",
-            "items": {
-              "oneOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "in": {
-                      "type": "string",
-                      "const": "body"
-                    },
-                    "pointer": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "in",
-                    "pointer",
-                    "detail"
-                  ]
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "in": {
-                      "type": "string",
-                      "enum": [
-                        "query",
-                        "params",
-                        "headers",
-                        "cookie"
-                      ]
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "in",
-                    "name",
-                    "detail"
-                  ]
-                }
-              ]
-            }
-          }
-        },
-        "required": [
-          "type",
-          "title",
-          "status",
-          "detail",
-          "instance"
-        ],
-        "description": "RFC 9457 problem details"
+        "description": "Problem details (RFC 9457)"
       },
       "Note": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -564,7 +507,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AccessProblem"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -584,7 +527,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AccessProblem"
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             },
@@ -616,6 +559,24 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
+                  "id": {
+                    "description": "Chat id that useChat sends. The server keeps no chats, so it ignores it.",
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "trigger": {
+                    "description": "Sent by useChat. Ignored: the answer always continues the messages as sent.",
+                    "type": "string",
+                    "enum": [
+                      "submit-message",
+                      "regenerate-message"
+                    ]
+                  },
+                  "messageId": {
+                    "description": "Sent by useChat when it regenerates a message. Ignored.",
+                    "type": "string",
+                    "maxLength": 200
+                  },
                   "messages": {
                     "minItems": 1,
                     "maxItems": 100,
@@ -668,6 +629,26 @@
                                 },
                                 "required": [
                                   "type"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "output-available",
+                                      "output-error"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "state"
                                 ],
                                 "additionalProperties": {}
                               },

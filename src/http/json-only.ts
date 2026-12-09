@@ -12,5 +12,5 @@ export const jsonOnly = new Elysia({ name: 'json-only' }).onRequest(({ request }
   const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
   if (type === 'application/json') return
   const detail = `Send the body as JSON with content-type: application/json. This request sent ${type || 'no content type'}.`
-  return problemResponse(new AppError('unsupported_media_type', detail), new URL(request.url).pathname)
+  return problemResponse(new AppError('unsupported_media_type', detail))
 })

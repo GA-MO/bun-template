@@ -1,33 +1,42 @@
 import {
   convertToModelMessages,
+  getToolName,
   InvalidToolInputError,
   isStepCount,
+  isToolUIPart,
   type LanguageModel,
   safeValidateUIMessages,
   streamText,
   TypeValidationError,
-  tool
+  tool,
+  type UIMessage
 } from 'ai'
 import { z } from 'zod'
-import { AppError, bodyPointer, type FieldError } from '../../lib/errors'
+import { AppError, type FieldError, fieldError } from '../../lib/errors'
 import type { NotesService } from '../notes/service'
-import { ChatModel } from './model'
+import { ChatModel, callableToolName } from './model'
 
 const Issues = z.object({
   issues: z.array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }))
 })
 
-function messageErrors(error: unknown): FieldError[] {
+function messageErrors(error: unknown, messages: ChatModel['body']['messages']): FieldError[] {
   if (!TypeValidationError.isInstance(error)) return []
   const prefix = error.context?.field?.match(/[^.[\]]+/g) ?? ['messages']
-  if (typeof error.cause === 'string') return [{ in: 'body', pointer: bodyPointer(prefix), detail: error.cause }]
+  const input = { messages }
+  if (typeof error.cause === 'string') return [fieldError({ in: 'body', path: prefix, message: error.cause, input })]
   const parsed = Issues.safeParse(error.cause)
   if (!parsed.success) return []
-  return parsed.data.issues.slice(0, 20).map(({ path, message }) => ({
-    in: 'body',
-    pointer: bodyPointer([...prefix, ...path]),
-    detail: message
-  }))
+  return parsed.data.issues
+    .slice(0, 20)
+    .map(({ path, message }) => fieldError({ in: 'body', path: [...prefix, ...path], message, input }))
+}
+
+function callableHistory(messages: UIMessage[]) {
+  return messages.flatMap((message) => {
+    const parts = message.parts.filter((part) => !isToolUIPart(part) || callableToolName.test(getToolName(part)))
+    return parts.some((part) => part.type !== 'step-start') ? [{ ...message, parts }] : []
+  })
 }
 
 function streamErrorText(error: unknown) {
@@ -70,8 +79,8 @@ export function createChatService({ model, notes }: { model: LanguageModel | und
       }
       const validated = await safeValidateUIMessages({ messages, tools })
       if (!validated.success) {
-        const errors = messageErrors(validated.error)
-        const first = errors[0]?.detail
+        const errors = messageErrors(validated.error, messages)
+        const first = errors[0]?.message
         throw new AppError(
           'validation',
           `messages are not valid AI SDK UI messages.${first ? ` First: ${first}` : ''}`,
@@ -81,7 +90,7 @@ export function createChatService({ model, notes }: { model: LanguageModel | und
       const result = streamText({
         model,
         instructions,
-        messages: await convertToModelMessages(validated.data, { tools }),
+        messages: await convertToModelMessages(callableHistory(validated.data), { tools }),
         tools,
         stopWhen: isStepCount(5),
         abortSignal

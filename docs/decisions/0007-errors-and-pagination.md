@@ -1,30 +1,34 @@
-# 0007. RFC 9457 errors and page-based pagination
+# 0007. Problem-detail errors and page-based pagination
 
 Date: 2026-12-10. Status: accepted.
 
 ## Errors
 
-Every error response is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem document with `content-type: application/problem+json`:
+Every error response is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem document with `content-type: application/problem+json`, in the shape go-template's Huma sends, so a frontend reads errors the same way from either backend:
 
 ```json
 {
-  "type": "urn:problem:validation",
-  "title": "Your request has invalid fields",
+  "title": "Unprocessable Entity",
   "status": 422,
   "detail": "The request body has 2 invalid field(s). First: Title cannot be empty",
-  "instance": "/notes",
   "errors": [
-    { "in": "body", "pointer": "#/title", "detail": "Title cannot be empty" },
-    { "in": "body", "pointer": "#", "detail": "Unrecognized key: \"extra\"" }
+    { "location": "body.title", "message": "Title cannot be empty", "value": "" },
+    { "location": "body", "message": "Unrecognized key: \"extra\"", "value": { "title": "", "extra": 1 } }
   ]
 }
 ```
 
+- `title` is the HTTP reason phrase (`Not Found`, `Unprocessable Entity`, `Request Entity Too Large`), as in go-template. `detail` is a sentence the caller can act on. `errors` is present only when there are field errors. There is no `type` or `instance`: go-template sends neither, and RFC 9457 reads a missing `type` as `about:blank`.
 - The kinds live in one table, `problemKinds` in `src/lib/errors.ts`: kind to status and title. A service throws `new AppError('not_found', 'readable detail')`; it never picks a status code.
 - `src/http/problem.ts` maps Elysia's own errors: validation to 422 with one entry per field, unparseable JSON to 400, unknown route to 404, anything unexpected to 500 with a generic detail. The 500 logs the error on the server and does not send it to the client.
-- `errors[]` uses `pointer` (a JSON Pointer as a URI fragment, as in the RFC's example, with `~` and `/` escaped) for body fields and `name` for query, path, header and cookie fields.
-- Submitted values are never echoed back. Elysia's default validation body includes `found`, and the AI SDK's message validation error starts with the whole submitted value; both are rebuilt here from the issue paths and messages only. The one exception is a chat tool part naming a tool that does not exist: the detail names it, and the name is capped at 64 letters, digits, `_` or `-`.
-- Field messages come from the zod schemas (`'Title cannot be empty'`), so they read as instructions.
+- `location` is where the field sits, written as go-template writes it: `body`, `body.title`, `body.messages[0].parts[1].url`, `query.page`, `path.id`, `header.<name>`, `cookie.<name>`. `fieldError()` in `src/lib/errors.ts` builds every entry.
+- `value` is the rejected value at `location`, as go-template sends it, but only when its JSON is 256 characters or fewer. A long text, a data URL or a whole message is never echoed back, so a 422 stays small and does not repeat a large body to the caller. A missing field has no `value`.
+- Field messages come from the zod schemas (`'Title cannot be empty'`), so they read as instructions. The `detail` of a 422 repeats the first one; go-template's says `validation failed`.
+
+Compared on 2026-12-10 against go-template 3354330, both dev servers sent the same requests: nine bad bodies on `POST /notes` and `POST /chat`, plus malformed JSON, a 1.1 MB body, a `text/plain` body, a missing note and a bad id. Every 422, 404 and 413 has the same status, content type, `title` and top-level fields, and every `errors[]` entry has `location` and `message`. `value` is optional in both and its presence differs in two cases. For a missing field, go-template points at the parent (`body`) and sends the parent object as `value`, where this template points at the field and sends no `value`. For a file `url`, go-template never sends `value`, where this template sends it when it is 256 characters or fewer. Two cases differ on purpose:
+
+- For malformed JSON (400) and a body that is not JSON (415), go-template adds one `errors` entry at `body` whose `value` is the raw body. This template sends `detail` only: the body failed to parse, and echoing it back tells the caller nothing the detail does not.
+- An unknown key is `body.<key>` in go-template and `body` here, because Elysia reports the unrecognized keys at the object that holds them. The message names the key.
 
 ## Text fields
 
