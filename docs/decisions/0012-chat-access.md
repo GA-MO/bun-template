@@ -8,7 +8,7 @@ Date: 2026-12-10. Status: accepted.
 
 ## Decision
 
-`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`, an Elysia plugin. `createApp` builds it once from `API_TOKENS` and `CHAT_RATE_LIMIT` and passes it to `chatModule`, which `.use()`s it. Any other module can take the same instance.
+`src/http/api-token.ts` exports `apiToken({ tokens, perMinute })`, an Elysia plugin. `createApp` builds one from `API_TOKENS` and `CHAT_RATE_LIMIT` and passes it to `chatModule`, which `.use()`s it. To protect another module, hold the plugin in a variable in `createApp` and pass it to both modules: they then share one bucket per token, so `CHAT_RATE_LIMIT` caps the token's requests across both. For a separate limit, build a second plugin with its own setting.
 
 ## Contract
 
@@ -23,7 +23,7 @@ go-template is meant to implement the same contract, so a frontend works against
 | Unknown token | 401 problem, `detail: "The API token is not valid."`, `WWW-Authenticate: Bearer error="invalid_token"` ([RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3)). The response never names a configured token. |
 | Rate limit | Token bucket per configured token, in memory. Capacity `CHAT_RATE_LIMIT`, refilled at `CHAT_RATE_LIMIT` per minute, so a token can burst the full amount and then gets one request every `60 / CHAT_RATE_LIMIT` seconds. |
 | Over the limit | 429 problem, `detail: "This token sent too many requests. Try again in N s."`, `Retry-After: N`, where N is the whole seconds until one request is available again, at least 1 ([RFC 9110 §10.2.3](https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3)). |
-| Order | Token check, then rate limit, then body validation. A request without a valid token gets 401 even when its body is invalid, and a 401 does not spend from any bucket. |
+| Order | Body size (413) and content type (415) run first for every route, then JSON parsing (400), then the token check (401), then the rate limit (429), then schema validation (422). A schema-invalid body without a valid token gets 401, not 422. A missing or malformed JSON body gets the 400 parse problem before the token check. A 401 spends from no bucket; a 422 with a valid token does. |
 | Production | `NODE_ENV=production` with no tokens fails at startup: `API_TOKENS: Set API_TOKENS to one or more comma-separated tokens. Production refuses to start without them.` |
 | Development | No tokens means no token check, one warning at startup, and one shared bucket for all callers. |
 | OpenAPI | `components.securitySchemes.apiToken` (`http`, `bearer`), `security: [{ apiToken: [] }]` on the route, and 401 and 429 responses, with `Retry-After` on the 429. |
@@ -34,19 +34,20 @@ A person chatting sends a message every 10 seconds at the fastest, which is 6 a 
 
 ## Why the token check runs in `onTransform`
 
-Elysia runs parse, then transform, then schema validation, then `beforeHandle` ([lifecycle](https://elysiajs.com/essential/life-cycle)). A scoped `onTransform` runs before validation, so a stranger cannot probe the body schema through 422 answers. It also applies only to the module that uses the plugin; `src/http/api-token.test.ts` checks that `/notes` stays open. One limit: JSON parsing runs before transform, so malformed JSON without a token gets the 400 parse problem instead of 401. That reveals nothing about the API, and the 1 MB body limit (ADR 0007) runs even earlier.
+Elysia runs parse, then transform, then schema validation, then `beforeHandle` ([lifecycle](https://elysiajs.com/essential/life-cycle)). A scoped `onTransform` runs before validation, so a stranger cannot probe the body schema through 422 answers. It also applies only to the module that uses the plugin; `src/http/api-token.test.ts` checks that `/notes` stays open. One limit: JSON parsing runs before transform, so a missing or malformed JSON body without a token gets the 400 parse problem instead of 401, and the app-wide 413 and 415 checks run earlier still. None of these reveal anything about the API. A scoped `onParse` hook does not help: routes with `parse: 'json'` skip `onParse` hooks.
 
 ## Cost
 
-Measured with `app.handle` on `/chat` with AI off (503), median of 5 runs of 20,000 requests, Bun 1.4.4 on an Apple M4:
+Measured with `app.handle` on `/chat` with AI off (503): 6 rounds of 20,000 requests per setup, order alternating each round, after a 5,000-request warm-up. Bun 1.4.4 on an Apple M4.
 
-| Setup | µs per request |
+| Configured tokens | µs per request, median (range) |
 |---|---|
-| No tokens | 6.37 |
-| 1 token | 8.63 |
-| 10 tokens | 20.92 |
+| 0 (check off) | 4.10 (3.15 to 5.24) |
+| 1 | 4.78 (3.73 to 6.84) |
+| 10 | 4.83 (3.86 to 5.97) |
+| 100 | 6.67 (4.91 to 9.74) |
 
-About 1.3 µs per configured token for the constant-time compare. A chat request takes seconds, so this is noise. A deployment with hundreds of tokens should move to a gateway or a keyed lookup.
+The ranges overlap: the check adds well under a microsecond for a handful of tokens and about 2.6 µs at 100, against a chat request that takes seconds. A first, sequential run without alternation reported 20.9 µs for 10 tokens; it did not reproduce once the order alternated, so it is not used.
 
 ## Limits
 

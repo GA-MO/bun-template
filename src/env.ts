@@ -31,8 +31,8 @@ const Base = z.object({
       )
     ),
   CHAT_RATE_LIMIT: z.coerce
-    .number('CHAT_RATE_LIMIT must be a whole number of requests per minute')
-    .int('CHAT_RATE_LIMIT must be a whole number of requests per minute')
+    .number('Use a whole number from 1 to 10000 (requests per minute per token)')
+    .int()
     .min(1)
     .max(10_000)
     .default(20)

@@ -27,6 +27,12 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...base, NODE_ENV: 'production', API_TOKENS: tokenA }).API_TOKENS).toEqual([tokenA])
   })
 
+  test.each(['0', '-5', '1.5', 'abc', '20000'])('explains the range when CHAT_RATE_LIMIT is %s', (value) => {
+    expect(() => parseEnv({ ...base, CHAT_RATE_LIMIT: value })).toThrow(
+      'CHAT_RATE_LIMIT: Use a whole number from 1 to 10000 (requests per minute per token)'
+    )
+  })
+
   test('never prints a rejected token', () => {
     const secret = 'short-secret'
     expect(() => parseEnv({ ...base, API_TOKENS: `${tokenA},${secret}` })).toThrow('API_TOKENS')
@@ -71,12 +77,7 @@ describe('parseEnv', () => {
     ],
     ['a token shorter than 16 characters', { ...base, API_TOKENS: 'abc' }, 'API_TOKENS'],
     ['a token with a space inside', { ...base, API_TOKENS: `${'x'.repeat(10)} ${'y'.repeat(10)}` }, 'API_TOKENS'],
-    ['a token with a non-ASCII character', { ...base, API_TOKENS: `${'x'.repeat(16)}é` }, 'API_TOKENS'],
-    ['CHAT_RATE_LIMIT 0', { ...base, CHAT_RATE_LIMIT: '0' }, 'CHAT_RATE_LIMIT'],
-    ['CHAT_RATE_LIMIT -5', { ...base, CHAT_RATE_LIMIT: '-5' }, 'CHAT_RATE_LIMIT'],
-    ['CHAT_RATE_LIMIT 1.5', { ...base, CHAT_RATE_LIMIT: '1.5' }, 'CHAT_RATE_LIMIT'],
-    ['CHAT_RATE_LIMIT abc', { ...base, CHAT_RATE_LIMIT: 'abc' }, 'CHAT_RATE_LIMIT'],
-    ['CHAT_RATE_LIMIT 20000', { ...base, CHAT_RATE_LIMIT: '20000' }, 'CHAT_RATE_LIMIT']
+    ['a token with a non-ASCII character', { ...base, API_TOKENS: `${'x'.repeat(16)}é` }, 'API_TOKENS']
   ]
   test.each(invalid)('refuses %s and names the variable', (_, source, variable) => {
     expect(() => parseEnv(source)).toThrow(variable)

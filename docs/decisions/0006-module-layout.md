@@ -18,4 +18,4 @@ Each feature is a folder under `src/modules/`, following the [Elysia best practi
 
 - The guide's service throws `status(400, ...)` from `elysia`. Here the service throws `AppError` from `src/lib/errors.ts`, and `src/http/problem.ts` turns it into an HTTP response. That keeps the service free of the framework, which the lint rule requires.
 - The guide's services are `abstract class` with static methods. Here a service is a factory, `createNotesService(db)`, so tests pass a real database built for that test instead of a global one. The consumer depends on the factory's return type (`NotesService`), the "interface at the consumer" rule from the backend decision.
-- `src/app.ts` wires modules together (`createApp({ db, model, docs })`) and `src/index.ts` is the only file that reads the environment and listens.
+- `src/app.ts` wires modules together (`createApp({ db, model, docs, access })`) and `src/index.ts` is the only file that reads the environment and listens.
