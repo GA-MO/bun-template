@@ -17,7 +17,7 @@ export type RequestPart = 'body' | 'query' | 'path' | 'header' | 'cookie'
 
 const maxEchoedValueLength = 256
 
-const maxEntries = 20
+export const maxEntries = 20
 
 function child(node: unknown, segment: string | number): unknown {
   if (Array.isArray(node)) return /^\d+$/.test(String(segment)) ? node[Number(segment)] : undefined

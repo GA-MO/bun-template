@@ -27,7 +27,7 @@ const defaultLimit = 20
 
 const limit = z
   .string({ error: 'invalid integer' })
-  .refine((raw) => /^[+-]?\d*$/.test(raw), { error: 'invalid integer', abort: true })
+  .refine((raw) => /^(?:[+-]?\d+)?$/.test(raw), { error: 'invalid integer', abort: true })
   .transform((raw) => (raw === '' ? defaultLimit : Number(raw)))
   .pipe(
     z

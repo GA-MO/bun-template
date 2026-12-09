@@ -11,16 +11,16 @@ Date: 2026-12-10. Status: accepted.
 
 ## zod to JSON Schema: Standard JSON Schema, not `mapJsonSchema`
 
-The Elysia docs show `openapi({ mapJsonSchema: { zod: z.toJSONSchema } })`. That mapper gets the schema without knowing whether it describes a request or a response, so it always emits the output shape. For a query field with a default, the output shape says the field is required:
+The Elysia docs show `openapi({ mapJsonSchema: { zod: z.toJSONSchema } })`. That mapper gets the schema without knowing whether it describes a request or a response, so it always emits the output shape. For a query field with a default, the output shape says the field is required. Measured on the earlier page-based `GET /notes`:
 
 ```json
 [{ "name": "page", "in": "query", "required": true, "schema": { "default": 1, "type": "integer" } }]
 ```
 
-zod 4.6 implements Standard JSON Schema (`schema['~standard'].jsonSchema.input` and `.output`). When `mapJsonSchema` is left out, `@elysia/openapi@1.4.17` calls `.input` for params, query, headers and body and `.output` for responses (`unwrapSchema` in `node_modules/@elysia/openapi/dist/openapi.mjs`). The same route then gives:
+zod 4.6 implements Standard JSON Schema (`schema['~standard'].jsonSchema.input` and `.output`). When `mapJsonSchema` is left out, `@elysia/openapi@1.4.17` calls `.input` for params, query, headers and body and `.output` for responses (`unwrapSchema` in `node_modules/@elysia/openapi/dist/openapi.mjs`). The cursor-based route gives, in part:
 
 ```json
-[{ "name": "limit", "in": "query", "required": false, "schema": { "default": 20, "type": "integer" } }]
+[{ "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }]
 ```
 
 So this repo does not pass `mapJsonSchema`. `test/openapi.test.ts` fails if `cursor` or `limit` turn required again.

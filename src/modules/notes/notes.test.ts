@@ -142,7 +142,7 @@ describe('notes list pages with cursor and limit, as go-template does', () => {
     expect(json).toMatchObject({ errors: [{ location }] })
   })
 
-  test.each(['1e1', '0x10', '5.0', '%205', '%20', '99999999999999999999'])(
+  test.each(['1e1', '0x10', '5.0', '%205', '%20', '-', '%2B', '99999999999999999999'])(
     'answers ?limit=%s with the invalid integer message go-template sends',
     async (raw) => {
       const { status, json } = await call('GET', `/notes?limit=${raw}`)

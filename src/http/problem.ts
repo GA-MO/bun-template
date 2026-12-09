@@ -1,6 +1,14 @@
 import { Elysia, type ValidationError } from 'elysia'
 import { z } from 'zod'
-import { AppError, type Issue, issueErrors, type ProblemKind, problemKinds, type RequestPart } from '../lib/errors'
+import {
+  AppError,
+  type Issue,
+  issueErrors,
+  maxEntries,
+  type ProblemKind,
+  problemKinds,
+  type RequestPart
+} from '../lib/errors'
 
 export const Problem = z
   .object({
@@ -58,7 +66,7 @@ function fromValidation(error: Readonly<ValidationError>) {
   const errors = issueErrors({ in: part, issues: issuesOf(error), input: error.value })
   const first = errors[0]
   const detail = first
-    ? `The ${name} has ${errors.length} invalid field(s). First: ${first.message}`
+    ? `The ${name} has ${errors.length === maxEntries ? 'at least ' : ''}${errors.length} invalid field(s). First: ${first.message}`
     : `The ${name} is invalid.`
   return new AppError('validation', detail, errors)
 }
