@@ -22,6 +22,7 @@ Bun + Elysia API template. Postgres through Drizzle, zod for every schema, OpenA
 | `src/ai/` | Picks the language model from `AI_PROVIDER`. `demo-model.ts` is demo-only. |
 | `scripts/` | dev server, migrations, OpenAPI export, `check:latest`, local Postgres. |
 | `test/` | Test helpers, lint rule tests, OpenAPI tests. Module tests sit next to the module. |
+| `docs/design.md` | What the product is, who it is for, and how it runs. |
 | `docs/decisions/` | Why each choice was made, with sources and measured numbers. |
 | `.claude/skills/` | Step-by-step procedures for common changes. |
 

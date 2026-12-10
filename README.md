@@ -51,7 +51,8 @@ It ships two example modules:
    Without `API_TOKENS`, development accepts `/chat` with no header and logs a warning at startup.
 
 6. Before deploying, set `API_TOKENS` (production refuses to start without it). Each token gets `CHAT_RATE_LIMIT` requests per minute ([ADR 0012](docs/decisions/0012-chat-access.md)).
-7. Build your first module with `.claude/skills/add-module/SKILL.md`. Keep `notes` and `chat` as references until your own modules cover the same ground, then delete them. When you delete `notes`, also delete its table from `src/db/schema.ts` and replace the files in `drizzle/` with a fresh `bun run db:generate -- --name init`.
+7. Fill in Goals, Non-goals, and Users and success in `docs/design.md` before you write code.
+8. Build your first module with `.claude/skills/add-module/SKILL.md`. Keep `notes` and `chat` as references until your own modules cover the same ground, then delete them. When you delete `notes`, also delete its table from `src/db/schema.ts` and replace the files in `drizzle/` with a fresh `bun run db:generate -- --name init`.
 
 ## Environment
 
@@ -153,6 +154,7 @@ src/
 drizzle/              SQL migrations
 scripts/              dev, migrate, openapi, check-latest, local Postgres
 bench/validation/     t vs zod benchmarks
+docs/design.md        product design: goals, users, data model, flows
 docs/decisions/       ADRs
 .claude/skills/       add-module, add-migration, add-ai-tool
 ```
