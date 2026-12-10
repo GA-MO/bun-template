@@ -36,6 +36,7 @@ Bun + Elysia API template. Postgres through Drizzle, zod for every schema, OpenA
 - Tests never call a paid AI API. Use `MockLanguageModelV4` from `ai/test`.
 - A route that spends money (AI, paid APIs) declares the bearer requirement: `security: [...apiTokenDocs.security]` in its `detail`, and `...apiTokenDocs.responses` inside `detail.responses`, as `src/modules/chat/index.ts` does. `createApp` enforces the token and the rate limit on every route that declares it, so the docs and the check cannot drift apart.
 - After changing a route, run `bun run openapi` and commit `openapi.json`.
+- A change to a flow, an entity, or a boundary updates `docs/design.md` in the same commit.
 - Add dependencies with `bun add`. Do not add `trustedDependencies` or lower `minimumReleaseAge` without an ADR.
 
 ## Commands
